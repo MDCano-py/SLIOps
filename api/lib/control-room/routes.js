@@ -46,6 +46,21 @@ function queryOf(req) {
   return req.query || {};
 }
 
+const DEFAULT_LOG_CATEGORIES = [
+  { key: 'operations', label: 'Operations', active: true },
+  { key: 'maintenance', label: 'Maintenance', active: true },
+  { key: 'safety', label: 'Safety', active: true },
+  { key: 'process', label: 'Process', active: true },
+  { key: 'communication', label: 'Communication', active: true },
+  { key: 'other', label: 'Other', active: true },
+];
+
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    String(value || '')
+  );
+}
+
 /** Defense-in-depth: strip embedded ?query from proxied path values. */
 function normalizeHubPath(path, req) {
   if (typeof path !== 'string' || !path.includes('?')) return path;
@@ -98,7 +113,16 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
     const stations = await store.listStations();
     const units = await store.listUnits(q.station_id || stations[0]?.id);
-    const body = { stations, units };
+    let categories = DEFAULT_LOG_CATEGORIES;
+    if (typeof store.listCategories === 'function') {
+      try {
+        const listed = await store.listCategories();
+        if (Array.isArray(listed) && listed.length) categories = listed;
+      } catch {
+        categories = DEFAULT_LOG_CATEGORIES;
+      }
+    }
+    const body = { stations, units, categories };
     // Store kind is a diagnostic — only for hub/admin
     if (hasElevated(permissions)) body.store = store.kind;
     return json(res, 200, body);
@@ -181,6 +205,39 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     return json(res, 200, ctxShift);
   }
 
+  // POST /hub/control-room/shifts/start — supervisor/scheduler starts a real shift
+  if (path === '/hub/control-room/shifts/start' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.scheduleManage)) return true;
+    const body = parseBody(req) || {};
+    const stationId = body.station_id || q.station_id;
+    if (stationId && !isUuid(stationId)) {
+      return json(res, 400, { error: 'Invalid station_id', code: 'INVALID_ID' });
+    }
+    if (!stationId) {
+      return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    }
+    const ctxShift = await store.ensureActiveShift({
+      stationId,
+      actorEmail,
+      startsAt: body.starts_at,
+      endsAt: body.ends_at,
+      name: body.name,
+    });
+    if (ctxShift.needs_bootstrap) {
+      return json(res, 409, {
+        error: 'Control Room stations not bootstrapped',
+        code: 'CR_NEEDS_BOOTSTRAP',
+        message: ctxShift.bootstrap_message,
+      });
+    }
+    recordSecurityAudit('control_room.shift_start', {
+      actor: actorEmail,
+      shift_id: ctxShift.shift?.id,
+      station_id: ctxShift.station?.id,
+    });
+    return json(res, 201, { shift: ctxShift.shift, station: ctxShift.station });
+  }
+
   // GET /hub/control-room/current
   if (path === '/hub/control-room/current' && method === 'GET') {
     if (!requireActor()) return true;
@@ -245,6 +302,29 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       priority: log.priority,
     });
     return json(res, 201, { log });
+  }
+
+  const logAckMatch = path.match(/^\/hub\/control-room\/logs\/([^/]+)\/ack$/);
+  if (logAckMatch && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.acknowledge)) return true;
+    const logId = decodeURIComponent(logAckMatch[1]);
+    const result = await store.acknowledge({
+      target_type: 'shift_log',
+      target_id: logId,
+      user_email: actorEmail,
+      shift_id: (parseBody(req) || {}).shift_id || null,
+    });
+    recordSecurityAudit('control_room.acknowledge', {
+      actor: actorEmail,
+      target_type: 'shift_log',
+      target_id: logId,
+      duplicate: result.duplicate,
+    });
+    return json(res, result.duplicate ? 200 : 201, {
+      acknowledged: true,
+      already_recorded: !!result.duplicate,
+      ...result,
+    });
   }
 
   const logMatch = path.match(/^\/hub\/control-room\/logs\/([^/]+)(?:\/(revisions))?$/);
@@ -634,7 +714,20 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/supervisor' && method === 'GET') {
     if (!requirePerm(CONTROL_ROOM_PERMS.supervisor)) return true;
     const overview = await store.getSupervisorOverview(q.station_id);
-    return json(res, 200, overview);
+    const summary = {
+      active_operators: (overview.active_operators || []).length,
+      open_board_items: (overview.open_board_items || []).length,
+      overdue_tasks: (overview.overdue_tasks || []).length,
+      unacknowledged_attention_urgent: (overview.unacknowledged_attention_urgent || []).length,
+      coverage_gaps: (overview.coverage_gaps || []).length,
+      pending_handover: overview.pending_handover ? 1 : 0,
+    };
+    return json(res, 200, {
+      ...overview,
+      summary,
+      data_origin: 'Control Room audited WOS records',
+      observed_at: new Date().toISOString(),
+    });
   }
 
   return json(res, 404, { error: 'Control Room route not found', path });

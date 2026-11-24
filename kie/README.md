@@ -1,0 +1,7 @@
+# Apache KIE integration: executable DMN contract
+
+`decision-models/chemical-risk.dmn` defines the initial decision service. Deploy it with a vetted Apache KIE/Kogito runtime matching your selected KIE release; do not embed Java inside the Node server. The service endpoint, TLS, auth and model version are configured in WOS via `KIE_DMN_URL`, `KIE_SERVICE_TOKEN`, and `KIE_DMN_VERSION`. Set `KIE_REQUIRED=on` to require external evaluation; otherwise the adapter labels and audits a deterministic fallback. Default mode produces recommendations only, **never control writes**.
+
+Expected request: `{ "daysUntilEmpty": 4, "measurementAgeDays": 0.5 }`; response: `{ "RiskBand": "schedule" }`. Actual generated Kogito endpoint and response wrapper must be verified against the installed Kogito version and deployment (the adapter expects a normalized response). Use a protected reverse-proxy sidecar if a specific Kogito release nests results under additional fields. This source includes the DMN model but not a built/installed Kogito runtime.
+
+Add more models over time: staffing coverage, chemical compatibility, shift continuity, recurrent incident classification, preventive maintenance, and regulated signature/approval policy. Each model requires explicit input/output contracts, test cases, audit evidence, human-approval policy and versioning. KIE should not become a second identity provider or duplicate task database.

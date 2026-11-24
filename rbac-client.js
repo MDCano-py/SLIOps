@@ -119,6 +119,23 @@
         'admin',
       ],
     },
+    'hub-operations': {
+      any: [
+        'control_room_view',
+        'control_room_log',
+        'control_room_acknowledge',
+        'control_room_handover',
+        'control_room_task_manage',
+        'control_room_board_manage',
+        'control_room_schedule_view',
+        'control_room_supervisor',
+        'ops_logistics.view',
+        'ops_logistics.manage',
+        'ops_logistics.import',
+        'hub_admin',
+        'admin',
+      ],
+    },
   };
 
   function normalizePerms(perms) {

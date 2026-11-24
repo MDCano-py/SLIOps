@@ -155,6 +155,17 @@ function createMemoryStore() {
     };
   }
 
+  async function listCategories() {
+    return [
+      { key: 'operations', label: 'Operations', active: true },
+      { key: 'maintenance', label: 'Maintenance', active: true },
+      { key: 'safety', label: 'Safety', active: true },
+      { key: 'process', label: 'Process', active: true },
+      { key: 'communication', label: 'Communication', active: true },
+      { key: 'other', label: 'Other', active: true },
+    ];
+  }
+
   async function createLog(input) {
     const row = {
       id: uuid(),
@@ -172,6 +183,8 @@ function createMemoryStore() {
       maintainx_asset_label: input.maintainx_asset_label || null,
       maintainx_wo_id: input.maintainx_wo_id || null,
       maintainx_wo_label: input.maintainx_wo_label || null,
+      customer_name: input.customer_name ? String(input.customer_name).slice(0, 180) : null,
+      location_label: input.location_label ? String(input.location_label).slice(0, 180) : null,
       created_by: input.created_by,
       created_at: nowIso(),
       updated_by: null,
@@ -659,6 +672,7 @@ function createMemoryStore() {
     createUnit,
     ensureActiveShift,
     getCurrentShiftContext,
+    listCategories,
     createLog,
     updateLog,
     listLogs,

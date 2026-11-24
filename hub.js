@@ -44,7 +44,7 @@
     'hub-new-request',
     'hub-my-tasks',
     'hub-reports',
-    'hub-control-room',
+    'hub-operations',
     'hub-settings',
     'hub-start-center',
     'hub-configuration',
@@ -63,9 +63,9 @@
       title: 'Reports',
       subtitle: 'Operational metrics across requests, workflows, documents, and MaintainX handoffs.',
     },
-    'hub-control-room': {
-      title: 'Control Room',
-      subtitle: 'Shift continuity — logs, acknowledgements, board, tasks, handover, and coverage.',
+    'hub-operations': {
+      title: 'Unified Operations',
+      subtitle: 'Control Room, operators, logistics and intelligence.',
     },
     'hub-analytics': {
       title: 'Analytics',
@@ -955,7 +955,7 @@
     if (tab === 'hub-dashboard') return '#/dashboard';
     if (tab === 'hub-analytics') return '#/analytics';
     if (tab === 'hub-reports') return '#/reports';
-    if (tab === 'hub-control-room') return '#/control-room';
+    if (tab === 'hub-operations' || tab === 'hub-control-room') return '#/operations';
     if (tab === 'hub-settings') return '#/settings';
     if (tab === 'hub-start-center') return '#/start-center';
     if (tab === 'hub-configuration') return '#/configuration';
@@ -1321,7 +1321,7 @@
       { tab: 'hub-dashboard', label: 'Dashboard', group: 'Pages' },
       { tab: 'hub-requests', label: 'Requests', group: 'Pages' },
       { tab: 'hub-my-tasks', label: 'My Work', group: 'Pages' },
-      { tab: 'hub-control-room', label: 'Control Room', group: 'Pages' },
+      { tab: 'hub-operations', label: 'Unified Operations', group: 'Pages' },
       { tab: 'hub-documents', label: 'Documents', group: 'Pages' },
       { tab: 'hub-reports', label: 'Reports', group: 'Pages' },
       { tab: 'hub-analytics', label: 'Analytics', group: 'Pages' },
@@ -3502,8 +3502,12 @@
     if (tabName === 'hub-dashboard') initDashboard();
     else if (tabName === 'hub-analytics') initHubAnalytics();
     else if (tabName === 'hub-reports') initHubReports();
-    else if (tabName === 'hub-control-room') {
-      if (typeof global.initHubControlRoom === 'function') global.initHubControlRoom();
+    else if (tabName === 'hub-operations' || tabName === 'hub-control-room') {
+      if (global.HubUnifiedOperations && typeof global.HubUnifiedOperations.init === 'function') {
+        global.HubUnifiedOperations.init();
+      } else if (typeof global.initHubControlRoom === 'function') {
+        global.initHubControlRoom();
+      }
     }
     else if (tabName === 'hub-settings') initHubSettings();
     else if (tabName === 'hub-start-center') initHubStartCenter();

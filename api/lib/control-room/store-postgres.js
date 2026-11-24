@@ -161,33 +161,65 @@ function createPostgresStore() {
     };
   }
 
+  async function listCategories() {
+    try {
+      const r = await pool.query(
+        `SELECT key, label, active FROM cr_log_categories WHERE active = true ORDER BY label ASC`
+      );
+      return r.rows;
+    } catch {
+      return [];
+    }
+  }
+
   async function createLog(input) {
     return tx(async (c) => {
       const id = generateId();
-      const r = await c.query(
-        `INSERT INTO cr_shift_logs (
-          id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
-          follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-        [
-          id,
-          input.shift_id,
-          input.station_id,
-          input.unit_id || null,
-          input.category || 'Operations',
-          input.priority || 'Normal',
-          input.summary,
-          input.details || null,
-          input.event_at || nowIso(),
-          !!input.follow_up,
-          !!input.carryover,
-          input.maintainx_asset_id || null,
-          input.maintainx_asset_label || null,
-          input.maintainx_wo_id || null,
-          input.maintainx_wo_label || null,
-          input.created_by,
-        ]
-      );
+      const baseParams = [
+        id,
+        input.shift_id,
+        input.station_id,
+        input.unit_id || null,
+        input.category || 'Operations',
+        input.priority || 'Normal',
+        input.summary,
+        input.details || null,
+        input.event_at || nowIso(),
+        !!input.follow_up,
+        !!input.carryover,
+        input.maintainx_asset_id || null,
+        input.maintainx_asset_label || null,
+        input.maintainx_wo_id || null,
+        input.maintainx_wo_label || null,
+        input.created_by,
+      ];
+      let r;
+      try {
+        r = await c.query(
+          `INSERT INTO cr_shift_logs (
+            id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
+            follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by,
+            customer_name, location_label
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+          [
+            ...baseParams,
+            input.customer_name ? String(input.customer_name).slice(0, 180) : null,
+            input.location_label ? String(input.location_label).slice(0, 180) : null,
+          ]
+        );
+      } catch (err) {
+        // Pre-023 schemas lack customer_name/location_label; keep inserts working.
+        if (!String(err && err.message).includes('customer_name') && !String(err && err.code).includes('42703')) {
+          throw err;
+        }
+        r = await c.query(
+          `INSERT INTO cr_shift_logs (
+            id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
+            follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+          baseParams
+        );
+      }
       const row = r.rows[0];
       await c.query(
         `INSERT INTO cr_shift_log_revisions (log_id, revision_no, snapshot, changed_by)
@@ -739,6 +771,7 @@ function createPostgresStore() {
     createUnit,
     ensureActiveShift,
     getCurrentShiftContext,
+    listCategories,
     createLog,
     updateLog,
     listLogs,

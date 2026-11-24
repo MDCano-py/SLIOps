@@ -18,6 +18,9 @@ const { handleTemplateRuntimeRoutes } = require('../templates/runtime-routes');
 const { handleSpaceRoutes } = require('../spaces/routes');
 const { handleRbacRoutes } = require('../rbac/routes');
 const { handleConfigurationRoutes } = require('../configuration/routes');
+const { handleLegalSigningRoutes } = require('../legal-signing/routes');
+const { handleOpsIntelRoutes } = require('../ops-intel/routes');
+const { handlePlatformRoutes } = require('../ops-platform/routes');
 const authErrors = require('../auth-errors');
 const hubAuthz = require('./authorization');
 const { sanitizeRenderedHtml } = require('../html-sanitize');
@@ -156,21 +159,28 @@ async function handleHubRoute(path, req, res, ctx) {
   const { actorEmail, permissions } = ctx;
   const isAdmin = canViewAll(actorEmail, permissions);
   const method = req.method;
-
-  const { handleControlRoomRoutes } = require('../control-room/routes');
-  const controlRoomHandled = await handleControlRoomRoutes(path, req, res, {
+  const routeCtx = {
     actorEmail,
     permissions,
     isAdmin,
     roleKeys: Array.isArray(ctx.roleKeys) ? ctx.roleKeys : undefined,
-  });
+    actorUserId: ctx.actorUserId || null,
+    lookupUserPermissions: ctx.lookupUserPermissions,
+    bootstrap: !!ctx.bootstrap,
+    allowedStationIds: ctx.allowedStationIds,
+  };
+
+  // Public token legal actions (/hub/action/legal/*) before authenticated hub mounts.
+  if (await handleLegalSigningRoutes(path, req, res, routeCtx)) return true;
+
+  const { handleControlRoomRoutes } = require('../control-room/routes');
+  const controlRoomHandled = await handleControlRoomRoutes(path, req, res, routeCtx);
   if (controlRoomHandled) return true;
 
-  const rbacHandled = await handleRbacRoutes(path, req, res, {
-    actorEmail,
-    permissions,
-    isAdmin,
-  });
+  if (await handlePlatformRoutes(path, req, res, routeCtx)) return true;
+  if (await handleOpsIntelRoutes(path, req, res, routeCtx)) return true;
+
+  const rbacHandled = await handleRbacRoutes(path, req, res, routeCtx);
   if (rbacHandled) return true;
 
   const configurationHandled = await handleConfigurationRoutes(path, req, res, {

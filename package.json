@@ -11,6 +11,16 @@
     "start": "node scripts/production-server.js",
     "start:staging": "node scripts/production-server.js",
     "db:migrate": "node scripts/db/migrate.js",
+    "ops:readiness": "node scripts/ops/readiness.js",
+    "ops:logic-test": "node --test scripts/ops/logic.test.js",
+    "ops:platform-test": "node --test scripts/ops/logic.test.js scripts/platform/integration.test.js",
+    "ops:ignition:dry-run": "node scripts/ops/ingest-ignition.js --dry-run",
+    "ops:ignition:ingest": "node scripts/ops/ingest-ignition.js",
+    "legal:test": "node --test scripts/legal-signing/*.test.js",
+    "legal:mail-worker": "node scripts/legal-signing/mail-worker.js",
+    "platform:verify": "node --test scripts/ops/logic.test.js scripts/platform/integration.test.js scripts/control-room/unified.test.js scripts/legal-signing/*.test.js && node scripts/unified/verify-bundle.js",
+    "platform:check": "node scripts/unified/verify-bundle.js",
+    "platform:preflight": "node scripts/unified/live-preflight.js",
     "db:reset": "node scripts/db/reset.js",
     "db:seed": "node scripts/db/seed.js",
     "db:seed-demo": "node scripts/db/seed.js",
@@ -134,6 +144,7 @@
     "@node-saml/node-saml": "^5.0.0",
     "@upstash/redis": "^1.34.0",
     "jszip": "^3.10.1",
+    "pdf-lib": "1.17.1",
     "pg": "^8.21.0"
   }
 }

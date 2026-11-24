@@ -515,6 +515,10 @@ const PERMISSION_CATALOG = [
   { group: 'Control Room',     id: 'control_room_schedule_view', label: 'View Control Room schedule' },
   { group: 'Control Room',     id: 'control_room_schedule_manage', label: 'Edit Control Room schedule' },
   { group: 'Control Room',     id: 'control_room_supervisor',  label: 'Control Room supervisor overview' },
+  { group: 'Control Room',     id: 'control_room_setup_manage', label: 'Configure Control Room stations, units, and categories' },
+  { group: 'Operations Logistics', id: 'ops_logistics.view', label: 'View logistics and published plan' },
+  { group: 'Operations Logistics', id: 'ops_logistics.manage', label: 'Edit driver roster and publish logistics schedule' },
+  { group: 'Operations Logistics', id: 'ops_logistics.import', label: 'Import controlled logistics CSV snapshots' },
   { group: 'Tab Access',         id: 'view_home',                label: 'View Home' },
   { group: 'Tab Access',         id: 'view_parts_request',       label: 'View Parts Request' },
   { group: 'Tab Access',         id: 'view_work_order',          label: 'View Work Order Request' },
@@ -580,6 +584,10 @@ const CONTROL_ROOM_SUPERVISOR_PERMS = [
   ...CONTROL_ROOM_OPERATOR_PERMS,
   'control_room_schedule_manage',
   'control_room_supervisor',
+  'control_room_setup_manage',
+  'ops_logistics.view',
+  'ops_logistics.manage',
+  'ops_logistics.import',
 ];
 
 const EMPLOYEE_PRESET_PERMISSIONS = [
@@ -3317,6 +3325,18 @@ module.exports = async function handler(req, res) {
           const found = await readVendorRecord(ref);
           if (!found) return { error: 404, message: 'Vendor not found' };
 
+          // NDA/MSA completion requires completed self-hosted legal evidence.
+          if (action === 'mark_contract_complete' || action === 'mark_vendor_complete') {
+            try {
+              await require('./lib/legal-signing/service').assertSignedVendorEvidence(ref, {
+                nda: !!found.record.ndaRequired,
+                msa: !!found.record.msaRequired,
+              });
+            } catch (e) {
+              return { error: 409, message: e.code || 'LEGAL_SIGNING_EVIDENCE_MISSING' };
+            }
+          }
+
           const transition = applyVendorWorkflowTransition(found.record, action, actor, {
             note: body.note,
             status: body.status,
@@ -3338,6 +3358,7 @@ module.exports = async function handler(req, res) {
         });
 
         if (result.error === 404) return res.status(404).json({ error: result.message });
+        if (result.error === 409) return res.status(409).json({ error: result.message });
         if (result.error === 400) {
           return res.status(400).json({ error: result.message, detail: result.detail });
         }
@@ -4309,12 +4330,14 @@ module.exports = async function handler(req, res) {
       }
       let cookieEmail = auth.getActorEmail(req);
       let permissions = [];
+      let bootstrap = false;
       if (cookieEmail) {
         try {
           const userPerms = await getUserPermissions(cookieEmail);
           permissions = Array.isArray(userPerms)
             ? userPerms
             : userPerms?.permissions || [];
+          bootstrap = !!(userPerms && !Array.isArray(userPerms) && userPerms.bootstrap);
         } catch {
           permissions = EMPLOYEE_PRESET_PERMISSIONS.slice();
         }
@@ -4356,6 +4379,8 @@ module.exports = async function handler(req, res) {
         permissions,
         roleKeys,
         actorUserId,
+        lookupUserPermissions: getUserPermissions,
+        bootstrap,
       });
       if (handled !== false) return;
       return res.status(404).json({ error: 'Hub route not found', path: hubPath });

@@ -3,6 +3,7 @@
  */
 const postgres = require('./postgres');
 const rolesCatalog = require('./roles-catalog');
+const { evaluateAccess } = require('./access-diagnostics');
 const { recordSecurityAudit } = require('../security-audit');
 
 function parseBody(req) {
@@ -43,6 +44,43 @@ function requireAdminWrite(res, permissions, isAdmin) {
 async function handleRbacRoutes(path, req, res, ctx) {
   const { actorEmail, permissions, isAdmin } = ctx;
   const method = req.method;
+
+  // Read-only diagnostic: workflow roles vs portal permissions. Never elevates.
+  if (path === '/hub/rbac/access' && method === 'GET') {
+    if (!actorEmail) {
+      json(res, 401, { error: 'Authentication required' });
+      return true;
+    }
+    json(res, 200, evaluateAccess({
+      email: actorEmail,
+      permissions,
+      roleKeys: ctx.roleKeys,
+      bootstrap: !!ctx.bootstrap,
+    }));
+    return true;
+  }
+  const accessMatch = path.match(/^\/hub\/rbac\/users\/([^/]+)\/access$/);
+  if (accessMatch && method === 'GET') {
+    if (!requireAdminWrite(res, permissions, isAdmin)) return true;
+    const target = decodeURIComponent(accessMatch[1]).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      json(res, 400, { error: 'Invalid email' });
+      return true;
+    }
+    try {
+      const user = ctx.lookupUserPermissions ? await ctx.lookupUserPermissions(target) : null;
+      const keys = postgres.isAvailable() ? await postgres.getUserRoleKeys(target) : [];
+      json(res, 200, evaluateAccess({
+        email: target,
+        permissions: (user && user.permissions) || [],
+        roleKeys: keys,
+        bootstrap: !!(user && user.bootstrap),
+      }));
+    } catch {
+      json(res, 500, { error: 'Access diagnostic unavailable' });
+    }
+    return true;
+  }
 
   if (path === '/hub/rbac/workflow-roles' && method === 'GET') {
     try {

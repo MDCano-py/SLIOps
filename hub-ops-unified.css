@@ -1,0 +1,63 @@
+/* Uses WOS shell font/color tokens; all selectors scoped to the Operations workspace. */
+.wos-ops-view{display:grid;gap:15px}
+.wos-ops-view[hidden]{display:none!important}
+.wos-ops-menu{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}
+.wos-ops-menu button{border:1px solid var(--hub-border, #475161);border-radius:8px;padding:9px 13px;color:inherit;background:transparent;cursor:pointer}
+.wos-ops-menu button.is-active{background:var(--hub-accent,#375c82);color:#fff}
+.wos-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.wos-ops-card{border:1px solid var(--hub-border,#455165);border-radius:10px;padding:15px;background:var(--hub-panel-bg,transparent)}
+.wos-ops-card h3{margin:0 0 10px;font-size:15px}
+.wos-ops-card p{margin:6px 0;font-size:13px}
+.wos-ops-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.wos-ops-row label{display:grid;gap:4px;min-width:125px;font-size:12px}
+.wos-ops-row input,.wos-ops-row textarea,.wos-ops-row select{border:1px solid #536174;color:inherit;border-radius:7px;padding:8px;background:transparent;max-width:100%}
+.wos-ops-row button,.wos-ops-action{border:1px solid #536174;color:inherit;background:transparent;border-radius:7px;padding:9px 12px;cursor:pointer}
+.wos-ops-row button:hover,.wos-ops-action:hover{border-color:#73a5d3}
+.wos-ops-muted{opacity:.74;font-size:12px}
+.wos-ops-error{border-left:3px solid #ef7777;padding:8px 12px;white-space:pre-wrap}
+.wos-ops-issue{border-left:3px solid #e4b350;padding:8px 12px;margin:7px 0}
+.wos-ops-item{padding:10px 0;border-bottom:1px solid #50586455;font-size:13px}
+.wos-ops-item:last-child{border:none}
+.wos-ops-item strong{display:block;margin-bottom:4px}
+.wos-ops-count{font-size:25px;font-weight:700}
+.wos-ops-logistics .grid{display:grid;gap:14px}
+.wos-ops-logistics .grid.stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));margin:12px 0}
+.wos-ops-logistics .grid.cols{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}
+.wos-ops-logistics .surface{border:1px solid #53617477;border-radius:11px;padding:15px;min-width:0}
+.wos-ops-logistics .split{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.wos-ops-logistics .flex,.wos-ops-logistics .toolbar,.wos-ops-logistics .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:8px 0}
+.wos-ops-logistics .toolbar label,.wos-ops-logistics label{display:grid;gap:5px;font-size:12px}
+.wos-ops-logistics input,.wos-ops-logistics select,.wos-ops-logistics button{padding:8px;border:1px solid #536174;border-radius:7px;color:inherit;background:transparent}
+.wos-ops-logistics .primary{background:#176854;color:#fff}
+.wos-ops-logistics .badge{display:inline-block;font-size:11px;border-radius:8px;background:#505c7180;padding:3px 8px}
+.wos-ops-logistics .stats b{display:block;font-size:23px}
+.wos-ops-logistics .subtle{opacity:.75;font-size:12px}
+.wos-ops-logistics .table-scroll{max-width:100%;max-height:420px;overflow:auto}
+.wos-ops-logistics table{width:100%;border-collapse:collapse;font-size:12px}
+.wos-ops-logistics th,.wos-ops-logistics td{border-bottom:1px solid #53617477;padding:8px;text-align:left}
+.wos-ops-logistics .week{display:grid;grid-template-columns:repeat(5,minmax(215px,1fr));gap:10px;overflow:auto}
+.wos-ops-logistics .day-card{border:1px solid #53617477;border-radius:8px;padding:10px}
+.wos-ops-logistics .stop{padding:8px 0;border-bottom:1px solid #53617455}
+.wos-ops-logistics .form-grid{display:grid;grid-template-columns:repeat(4,minmax(115px,1fr));gap:10px}
+.wos-ops-logistics .section{margin-top:18px}
+.wos-ops-logistics .note{padding:12px;border:1px solid #536174;border-radius:8px;margin:8px 0}
+.wos-ops-logistics .empty{padding:18px;opacity:.65}
+.wos-ops-logistics .ok{color:#45b994}.wos-ops-logistics .warning{color:#dfad50}.wos-ops-logistics .danger{color:#d97373}
+@media(max-width:1000px){.wos-ops-logistics .grid.cols{grid-template-columns:1fr}.wos-ops-logistics .week{grid-template-columns:repeat(5,215px)}}
+@media(max-width:650px){.wos-ops-logistics .form-grid{grid-template-columns:1fr 1fr}.wos-ops-row{align-items:stretch}}
+/* One Control Room inside the unified Operations workspace. */
+.wos-cr-head h2{margin:0 0 7px;font-size:21px}
+.wos-cr-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.wos-cr-tabs button{background:transparent;color:inherit;border:1px solid var(--hub-border,#536174);border-radius:7px;padding:9px 12px;cursor:pointer}
+.wos-cr-tabs button.is-active{background:var(--hub-accent,#316357);color:white}
+[data-cr-view][hidden]{display:none!important}
+.wos-ops-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wos-ops-form label{display:grid;gap:4px;font-size:12px}
+.wos-ops-form input,.wos-ops-form textarea,.wos-ops-form select{padding:9px;border:1px solid #536174;border-radius:7px;background:transparent;color:inherit;max-width:100%}
+.wos-ops-form button,.wos-cr-small-btn{background:#176854;color:white;border:1px solid #176854;border-radius:7px;padding:8px 12px;cursor:pointer}
+.wos-cr-wide{grid-column:1/-1}
+.wos-cr-pill{display:inline-block;padding:3px 8px;border-radius:12px;background:#5460733f;font-size:11px;margin:0 5px 4px 0}
+.wos-cr-urgent{border-left:3px solid #b84848;padding-left:8px}
+.wos-cr-kpi{font-weight:700;font-size:20px}
+.wos-cr-detail{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:720px){.wos-ops-form{grid-template-columns:1fr}.wos-cr-wide{grid-column:auto}}

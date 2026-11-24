@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+ xmlns:feel="https://www.omg.org/spec/DMN/20191111/FEEL/"
+ id="wos-chemical-logistics" name="ChemicalLogistics" namespace="https://streamlineinnovations.com/wos/decisions/chemical-risk/v1">
+  <inputData id="days-input" name="daysUntilEmpty"><variable name="daysUntilEmpty" typeRef="number"/></inputData>
+  <inputData id="age-input" name="measurementAgeDays"><variable name="measurementAgeDays" typeRef="number"/></inputData>
+  <decision id="risk-decision" name="RiskBand">
+    <variable name="RiskBand" typeRef="string"/>
+    <informationRequirement><requiredInput href="#days-input"/></informationRequirement>
+    <informationRequirement><requiredInput href="#age-input"/></informationRequirement>
+    <literalExpression><text>if measurementAgeDays = null or measurementAgeDays > 2 then "stale" else if daysUntilEmpty = null then "stale" else if daysUntilEmpty &lt;= 2 then "critical" else if daysUntilEmpty &lt;= 5 then "schedule" else if daysUntilEmpty &lt;= 9 then "watch" else "ok"</text></literalExpression>
+  </decision>
+</definitions>

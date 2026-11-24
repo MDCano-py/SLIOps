@@ -730,7 +730,11 @@ async function main() {
   assert('wired into hub routes', hubRoutes.includes('handleControlRoomRoutes'));
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert('UI nav Control Room', indexHtml.includes('hub-control-room') && indexHtml.includes('hub-control-room.js'));
+  assert(
+    'UI nav Control Room',
+    (indexHtml.includes('hub-control-room') || indexHtml.includes('hub-operations')) &&
+      (indexHtml.includes('hub-control-room.js') || indexHtml.includes('hub-control-room-unified.js'))
+  );
 
   const catalog = fs.readFileSync(path.join(ROOT, 'api/maintainx.js'), 'utf8');
   assert('permission catalog has control_room_*', catalog.includes("id: 'control_room_view'"));

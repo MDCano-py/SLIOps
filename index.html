@@ -9130,7 +9130,7 @@
             <button type="button" class="hub-nav-link is-active" data-hub-tab="hub-dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg><span>Dashboard</span></button>
             <button type="button" class="hub-nav-link" data-hub-tab="hub-requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Requests</span><span class="hub-nav-badge" id="hubNavQueueCount" hidden></span></button>
             <button type="button" class="hub-nav-link" data-hub-tab="hub-my-tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>My Work</span></button>
-            <button type="button" class="hub-nav-link" data-hub-tab="hub-control-room" data-rbac-key="hub:control-room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Control Room</span></button>
+            <button type="button" class="hub-nav-link" data-hub-tab="hub-operations" data-rbac-any="control_room_view,control_room_supervisor,ops_logistics.view,ops_logistics.manage,hub_admin,admin" title="Unified Control Room, scheduling, operations, logistics, and tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/></svg><span>Unified Operations</span></button>
             <button type="button" class="hub-nav-link" data-hub-tab="hub-documents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span>Documents</span></button>
             <button type="button" class="hub-nav-link" data-hub-tab="hub-new-request"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span>New Request</span></button>
             <details class="hub-nav-group" open>
@@ -9213,14 +9213,6 @@
                     <p class="hub-page-meta" id="hubDashboardAsOf">Data as of —</p>
                   </div>
                   <button type="button" class="hub-btn hub-btn-primary" data-hub-tab="hub-new-request">+ New Request</button>
-                </div>
-                <div id="hubDevToolsPanel" class="hub-dev-tools" hidden aria-live="polite">
-                  <p class="hub-dev-warning"><strong>Staging test data.</strong> Seeded hub records are tagged for safe cleanup. This control never runs in production. Clear demo data before leadership demos if you need a clean queue.</p>
-                  <div class="hub-dev-actions">
-                    <button type="button" class="hub-btn hub-btn-secondary" id="hubSeedDemoBtn">Seed staging test data</button>
-                    <button type="button" class="hub-btn hub-btn-ghost" id="hubClearDemoBtn">Clear staging test data</button>
-                  </div>
-                  <p id="hubDevToolsStatus" class="hub-dev-status" hidden></p>
                 </div>
                 <div id="hubDashboardKpis" class="hub-kpi-row"><div class="hub-loading">Loading metrics…</div></div>
                 <div class="hub-panel">
@@ -9332,15 +9324,66 @@
                 </div>
                 <div id="hubReportsRoot"><div class="hub-loading">Loading reports…</div></div>
               </div>
-              <div class="hub-page" id="hubPageControlRoom" data-hub-page="hub-control-room" hidden>
-                <div class="hub-page-head">
-                  <div>
-                    <h1>Control Room</h1>
-                    <p class="hub-sub">Current operations and shift continuity.</p>
-                  </div>
-                </div>
-                <div id="hubControlRoomRoot"><div class="hub-loading">Loading Control Room…</div></div>
-              </div>
+              <div class="hub-page" id="hubPageOperations" data-hub-page="hub-operations" hidden>
+ <div class="hub-page-head"><div><h1>Unified Operations</h1><p class="hub-sub">Control Room, staffing, tasks, logistics, SOPs and operational decisions in one WOS workspace.</p></div><button type="button" class="hub-btn" id="opsRefresh">Refresh</button></div>
+ <div id="wosOpsStatus" class="wos-ops-muted" aria-live="polite"></div>
+ <nav class="wos-ops-menu" aria-label="Operations sections">
+  <button data-ops-tab="overview" class="is-active">Operations Overview</button><button data-ops-tab="control-room">Control Room</button><button data-ops-tab="calendar">Calendar &amp; Swaps</button><button data-ops-tab="sops">SOPs</button><button data-ops-tab="logistics">Chemical Logistics</button><button data-ops-tab="setup">Station Setup</button>
+ </nav>
+ <section data-ops-view="overview" class="wos-ops-view">
+  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Active stations</h3><div class="wos-ops-count" id="opsSummaryStations">—</div></div><div class="wos-ops-card"><h3>Active units</h3><div class="wos-ops-count" id="opsSummaryUnits">—</div></div><div class="wos-ops-card"><h3>Tasks in feed</h3><div class="wos-ops-count" id="opsSummaryTasks">—</div></div><div class="wos-ops-card"><h3>Swap requests awaiting action</h3><div class="wos-ops-count" id="opsSummarySwaps">—</div></div></div>
+  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Configuration readiness</h3><div id="opsBlockers">Checking setup…</div></div><div class="wos-ops-card"><h3>Assigned work across WOS</h3><div id="opsTaskFeed">Loading…</div></div></div>
+  <div class="wos-ops-card" id="opsHandoverUploader" hidden><h3>Attach a signed paper handover sheet</h3><p class="wos-ops-muted">Upload to the existing private WOS object storage. Files remain quarantined until security scanning confirms they are clean.</p><form id="opsHandoverUpload" class="wos-ops-row"><label>Handover UUID<input id="opsHandoverId" required></label><label>Document<input type="file" id="opsHandoverFile" accept=".pdf,.jpg,.jpeg,.png" required></label><button type="submit">Upload handover</button></form><p id="opsHandoverUploadStatus" role="status"></p></div>
+  <div class="wos-ops-row"><button type="button" class="wos-ops-action" onclick="window.switchTab?.('hub-my-tasks')">Open My Work</button><button type="button" class="wos-ops-action" data-ops-jump="control-room">Open Control Room</button></div>
+ </section>
+ <section data-ops-view="control-room" class="wos-ops-view" hidden>
+  <div class="wos-ops-card wos-cr-head"><div class="wos-ops-row"><div><h2>Control Room</h2><p class="wos-ops-muted">Shift continuity, operational exceptions, acknowledgements, work and handovers. Data entered by real staff; not live SCADA status.</p></div><label>Station<select id="crStation"></select></label><button id="crRefresh">Refresh</button></div>
+  <div class="wos-ops-grid" id="crKpis"></div><p id="crNotice" class="wos-ops-muted" role="status"></p></div>
+  <nav class="wos-cr-tabs" aria-label="Control Room modules"><button type="button" data-cr-tab="logs" class="is-active">Shift Log</button><button type="button" data-cr-tab="board">Working Board</button><button type="button" data-cr-tab="handover">Station Handovers</button><button type="button" data-cr-tab="tasks">Operator Tasks</button><button type="button" data-cr-tab="supervisor">Supervisor Dashboard</button></nav>
+  <section data-cr-view="logs" class="wos-ops-grid">
+   <div class="wos-ops-card"><h3>Record shift event</h3><form id="crLogForm" class="wos-ops-form">
+    <label>Unit<select name="unit_id" id="crLogUnit"><option value="">Station-wide</option></select></label><label>Category<select name="category" id="crLogCategory" required></select></label>
+    <label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label>
+    <label>Customer<input name="customer_name" maxlength="180" autocomplete="off"></label><label>Location<input name="location_label" maxlength="180"></label>
+    <label class="wos-cr-wide">Summary<input name="summary" maxlength="1500" required></label><label class="wos-cr-wide">Details<textarea name="details" rows="3" maxlength="10000"></textarea></label>
+    <label><input type="checkbox" name="follow_up"> Follow-up required</label><label><input type="checkbox" name="carryover"> Carry to next shift</label>
+    <div class="wos-cr-wide"><button type="submit">Post event</button></div>
+   </form><div id="crShiftStart" hidden><h3>Supervisor: Start shift</h3><form id="crStartForm" class="wos-ops-form"><label>Shift name<input name="name" value="Day Shift" required></label><label>Start<input name="starts_at" type="datetime-local" required></label><label>End<input name="ends_at" type="datetime-local" required></label><button type="submit">Start real shift</button></form></div></div>
+   <div class="wos-ops-card"><h3>Recent entries</h3><div id="crLogList"></div></div>
+  </section>
+  <section data-cr-view="board" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Add an operating issue</h3><form id="crBoardForm" class="wos-ops-form"><label>Title<input name="title" maxlength="350" required></label><label>Category<select name="category" id="crBoardCategory"></select></label><label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Owner email<input type="email" name="owner_email"></label><label class="wos-cr-wide">Description<textarea name="description" rows="3"></textarea></label><button type="submit">Create board issue</button></form></div><div class="wos-ops-card"><h3>Outstanding issues and pressing points</h3><div id="crBoardList"></div></div></section>
+  <section data-cr-view="handover" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Prepare shift handover</h3><p class="wos-ops-muted">Automatically includes outstanding issues, unfinished tasks and carryover entries.</p><form id="crHandoverForm" class="wos-ops-form"><label class="wos-cr-wide">Outgoing notes<textarea name="outgoing_note" rows="4"></textarea></label><button type="submit">Submit handover</button></form></div><div class="wos-ops-card"><h3>Handover history</h3><div id="crHandoverList"></div></div></section>
+  <section data-cr-view="tasks" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Create operator task</h3><form id="crTaskForm" class="wos-ops-form"><label>Task title<input name="title" required maxlength="350"></label><label>Assignee email<input type="email" name="assignee_email"></label><label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Due<input name="due_at" type="datetime-local"></label><label class="wos-cr-wide">Instructions<textarea name="description" rows="3"></textarea></label><button type="submit">Assign task</button></form></div><div class="wos-ops-card"><h3>Open and completed tasks</h3><div id="crTaskList"></div></div></section>
+  <section data-cr-view="supervisor" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Supervisor overview</h3><p class="wos-ops-muted">Based on audited WOS records; these are not industrial process alarms.</p><div id="crSupervisorList"></div></div></section>
+ </section>
+ <section data-ops-view="calendar" class="wos-ops-view" hidden>
+  <div class="wos-ops-card"><h3>People &amp; shifts</h3><p class="wos-ops-muted">Reads the actual Control Room schedule and daily logistics roster with source labels. Never manufactures employee assignments.</p><div class="wos-ops-row"><label>Start<input type="date" id="opsFrom"></label><label>End<input type="date" id="opsTo"></label><button id="opsCalendarLoad">Load roster</button></div><div id="opsCalendarList"></div></div>
+  <div class="wos-ops-card" id="opsScheduleEditor" hidden><h3>Schedule an operator or driver</h3><p class="wos-ops-muted">One authoritative Control Room assignment powers the operations calendar and automatically tags the logistics loadout driver for the same service date.</p><form class="wos-ops-form" id="opsScheduleForm"><label>Station<select id="opsScheduleStation" required></select></label><label>Employee email<input type="email" id="opsScheduleEmail" required></label><label>Assignment category<select id="opsScheduleRole"><option value="operator">Operator</option><option value="driver">Driver</option></select></label><label>Service date<input type="date" id="opsScheduleDate" required></label><label>Shift starts<input type="datetime-local" id="opsScheduleStarts" required></label><label>Shift ends<input type="datetime-local" id="opsScheduleEnds" required></label><button type="submit">Save assignment</button></form></div>
+  <div class="wos-ops-card"><h3>Swap an assigned shift</h3><form class="wos-ops-row" id="opsSwapForm"><label>Assignment ID<input id="opsSwapAssignment" placeholder="Control Room assignment UUID" required></label><label>Proposed employee<input type="email" id="opsSwapEmail" required></label><label>Reason<input id="opsSwapReason" required maxlength="1000"></label><button type="submit">Request swap</button></form><p class="wos-ops-muted">Recipient must accept. Supervisor approves before the calendar changes; overlapping assignments are rejected.</p><div id="opsSwaps"></div></div>
+ </section>
+ <section data-ops-view="sops" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Active standard operating procedures</h3><div id="opsSopList"></div></div><div class="wos-ops-card" id="opsSopAuthor" hidden><h3>Create an SOP draft</h3><form id="opsSopForm" class="wos-ops-row"><label>Title<input id="opsSopTitle" maxlength="200" required></label><label>Version text<textarea id="opsSopBody" rows="5" maxlength="75000" required></textarea></label><button type="submit">Save draft</button></form></div></section>
+ <section data-ops-view="logistics" class="wos-ops-view wos-ops-logistics" hidden><div class="wos-ops-card"><p>Streamline / WOS / Operations / Logistics · Uses the same authenticated session, source data and daily personnel roster.</p></div>
+<div class="split"><div><h1>Chemical Logistics</h1><p class="subtle">Site depletion intelligence, weekly loadouts, and verified operator and driver assignments</p></div><div class="flex"><span class="badge" id="schema">Checking database</span><button id="refresh">Refresh</button></div></div>
+<div id="message" role="status" aria-live="polite"></div>
+<div id="setup" class="note" hidden></div>
+<section class="grid stats" aria-label="Import statistics"><div class="surface stat"><label>Tracked site / products</label><b id="statSites">—</b></div><div class="surface stat"><label>Action required (≤ 5 days)</label><b id="statDue">—</b></div><div class="surface stat"><label>Stale or unverified</label><b id="statStale">—</b></div><div class="surface stat"><label>Planned loadout lines</label><b id="statStops">—</b></div></section>
+<section class="grid cols">
+<div class="surface"><div class="split"><h2>Site Inventory & Depletion</h2><span class="subtle">Measured source data only</span></div><div class="toolbar"><label>Filter sites<input type="search" id="search" placeholder="Site or customer"></label><label>Risk<select id="risk"><option value="all">All risks</option><option value="critical">Critical</option><option value="schedule">Schedule</option><option value="stale">Stale</option><option value="watch">Watch</option></select></label><label>Product<select id="chemical"><option value="all">All products</option><option>N100</option><option>S200</option><option>S300</option><option>PC</option><option value="MEDIA">Media</option></select></label></div><div class="table-scroll"><table><thead><tr><th>Site / customer</th><th>Product</th><th>Volume (gal)</th><th>Deliverable (gal)</th><th>Days left</th><th>Evidence / status</th></tr></thead><tbody id="sites"><tr><td colspan="6" class="empty">No site readings imported</td></tr></tbody></table></div></div>
+<div class="surface"><h2>Controlled Data Ingestion</h2><p class="subtle">Import an approved, read-only snapshot exported from Excel or Ignition. This does not write into SCADA or replace live measurements.</p><label>CSV snapshot<input type="file" accept=".csv,text/csv" id="source"></label><p class="subtle" style="margin-top:9px">Required columns: site, chemical, tank capacity, current volume. Optional: customer, state, daily usage, measured at, latitude, longitude.</p><div class="actions"><button id="preview" class="primary">Validate CSV</button><button id="import" disabled>Import validated snapshot</button></div><div id="previewDetails" class="note subtle">No file selected. Export the source spreadsheet as CSV (UTF-8).</div><p class="subtle">N100, S200, S300, PC, and Media remain distinct products. Media deliveries are planned in pallets. No chemical names are silently converted.</p></div>
+</section>
+<section class="surface section" aria-label="Weekly planning"><div class="split"><h2>Operations Week Plan</h2><div class="toolbar"><label>Week of (Monday)<input type="date" id="week"></label><button id="loadWeek">Open week</button><span id="planStatus" class="badge">Draft</span></div></div><div class="week" id="weekCards"></div>
+<div class="grid cols section"><div class="surface"><h3>Add a delivery / filling stop</h3><form id="addStop" class="form-grid"><label>Date<select id="stopDate" required></select></label><label>Site<input list="sitesList" id="stopSite" required placeholder="Select or enter site"><datalist id="sitesList"></datalist></label><label>Customer<input id="stopCustomer" placeholder="Customer / account"></label><label>Product<select id="stopChemical"><option>N100</option><option>S200</option><option>S300</option><option>PC</option><option value="MEDIA">Media</option></select></label><label>Quantity<input id="stopQty" type="number" min="1" max="1000" step="1" value="1" required></label><label>Container / unit<select id="stopUnit"><option value="tote">Tote</option><option value="gallon">Gallon</option><option value="pallet">Pallet</option></select></label><label style="grid-column:span 2">Instructions<input id="stopNote" maxlength="500" placeholder="Specific delivery instructions"></label><div><button class="primary" type="submit">Add to draft</button></div></form></div>
+<div class="surface"><h3>Driver & Operator Scheduling</h3><p class="subtle">Roster assignment is the single driver tag for each date. Only named, scheduled personnel appear in the exported email.</p><div class="form-grid" style="grid-template-columns:1fr 1fr"><label>Date<select id="assignDate"></select></label><label>Assignment type<select id="assignKind"><option value="driver">Driver</option><option value="operator">Operator</option></select></label><label>Employee email<input type="email" id="assignEmail" placeholder="firstname.lastname@company.com"></label><label>Display name<input id="assignName" placeholder="Employee's name"></label></div><div class="actions"><button id="assignSave">Add to roster</button><button id="assignClear">Clear selected roster</button></div><div id="roster" class="subtle"></div></div></div>
+<div class="actions"><button class="primary" id="save">Save draft</button><button id="publish">Publish reviewed plan</button><button id="email" disabled>Generate loadout email</button><button id="xlsx" disabled>Export Excel schedule</button></div><p class="subtle" style="margin-top:10px">Publishing locks the plan and roster. All delivery dates must have a real assigned driver. A revised plan requires a controlled correction workflow.</p>
+</section>
+<section class="surface section"><h2>Operational Data Integrity</h2><p class="subtle">Estimates are deterministic: days until empty = current gallons / reported daily gallons. Unknown or stale readings are marked as such, not counted as healthy. Weekly quantities are in explicit totes, pallets, or gallons; the system never assumes a tote size.</p><p class="subtle">For live Ignition ingestion, connect a validated read-only export/API using stable site and product identifiers and a recorded observation timestamp. Details are in the engineering handoff.</p></section>
+</section>
+ <section data-ops-view="setup" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Readiness</h3><p id="opsSetupReadiness">Checking…</p><div id="opsStations"></div><h3>Operator log categories</h3><div id="opsCategories"></div></div>
+  <div class="wos-ops-card" id="opsStationAdmin" hidden><h3>Configure a real production station</h3><form id="opsStationForm" class="wos-ops-row"><label>Stable station key<input id="opsStationKey" placeholder="real-station-key" required></label><label>Station name<input id="opsStationName" required></label><button type="submit">Save station</button></form>
+  <h3 style="margin-top:16px">Apply an approved portal role</h3><p class="wos-ops-muted">Workflow manager assignments do not give portal Administration access. Apply a portal role explicitly. The target must already exist in WOS.</p><form id="opsPortalRoleForm" class="wos-ops-row"><label>Existing employee email<input type="email" id="opsPortalRoleEmail" required></label><label>Portal role ID<input id="opsPortalRoleName" value="management" required></label><button type="submit">Apply portal role</button></form><p class="wos-ops-muted">Permission grants immediately follow the current portal role; revocations are checked on every API request.</p><h3 style="margin-top:16px">Configure an operating unit</h3><form id="opsUnitForm" class="wos-ops-row"><label>Station UUID<input id="opsUnitStation" required></label><label>Unit key<input id="opsUnitKey" required></label><label>Unit name<input id="opsUnitName" required></label><button type="submit">Save unit</button></form></div>
+  <div class="wos-ops-card"><h3>Operations intelligence · rules and repeat detection</h3><p class="wos-ops-muted">Evidence-backed advisory decisions. No automatic SCADA changes.</p><div class="wos-ops-row"><label>Days until empty<input type="number" step="0.1" min="0" id="opsRiskDays"></label><label>Age of reading (days)<input type="number" step="0.1" min="0" id="opsRiskAge"></label><button id="opsRiskEvaluate">Evaluate risk</button></div><div class="wos-ops-row"><label>Shift log UUID<input id="opsLogId"></label><button id="opsLogEvaluate">Find similar historical issues</button></div><p id="opsDecisionResult" role="status" aria-live="polite"></p></div>
+ </section>
+</div>
               <div class="hub-page" id="hubPageAnalytics" data-hub-page="hub-analytics" hidden>
                 <div class="hub-page-head">
                   <div>
@@ -26576,7 +26619,7 @@ function goBack() {
   // tabMenuItems = both flat top-level tabs (e.g. Home) and nested dropdown items
   const tabMenuItems = document.querySelectorAll('.tabs [data-tab]');
   const tabGroups = document.querySelectorAll('.tab-group');
-  const HUB_NATIVE_TABS = ['hub-dashboard', 'hub-analytics', 'hub-requests', 'hub-request-detail', 'hub-new-request', 'hub-my-tasks', 'hub-reports', 'hub-control-room', 'hub-settings', 'hub-start-center', 'hub-configuration', 'hub-forms', 'hub-documents', 'hub-workflows', 'hub-users', 'hub-spaces', 'hub-launch', 'hub-submission', 'hub-archive'];
+  const HUB_NATIVE_TABS = ['hub-dashboard', 'hub-analytics', 'hub-requests', 'hub-request-detail', 'hub-new-request', 'hub-my-tasks', 'hub-reports', 'hub-operations', 'hub-settings', 'hub-start-center', 'hub-configuration', 'hub-forms', 'hub-documents', 'hub-workflows', 'hub-users', 'hub-spaces', 'hub-launch', 'hub-submission', 'hub-archive'];
   const hubShellPanel = document.getElementById('panel-hub-shell');
   const panels = {
     'home': document.getElementById('panel-home'),
@@ -26898,8 +26941,8 @@ function goBack() {
       tab = 'swp';
     } else if (tab === 'reports') {
       return { tab: 'hub-reports', segments: [] };
-    } else if (tab === 'control-room' || tab === 'hub-control-room') {
-      return { tab: 'hub-control-room', segments: rest || [], query };
+    } else if (tab === 'control-room' || tab === 'hub-control-room' || tab === 'operations' || tab === 'hub-operations') {
+      return { tab: 'hub-operations', segments: rest || [], query };
     } else if (tab === 'dashboard' || tab === 'hub-dashboard') {
       return { tab: 'hub-dashboard', segments: [], query };
     } else if (tab === 'analytics' || tab === 'hub-analytics') {
@@ -27070,7 +27113,7 @@ function goBack() {
     const { tab, segments, mgmtSection } = parsed;
     _routingInProgress = true;
     try {
-      const knownTabs = ['home','hub-dashboard','hub-analytics','hub-requests','hub-request-detail','hub-new-request','hub-my-tasks','hub-reports','hub-control-room','hub-settings','hub-start-center','hub-configuration','hub-forms','hub-documents','hub-workflows','hub-users','hub-spaces','hub-launch','hub-submission','hub-archive','parts','work-order','bol','jsa','jsa-archive','bol-archive','parts-request-archive','work-order-archive','forms-archive','roll-off-swap','roll-off-swap-archive','management','swp'];
+      const knownTabs = ['home','hub-dashboard','hub-analytics','hub-requests','hub-request-detail','hub-new-request','hub-my-tasks','hub-reports','hub-operations','hub-settings','hub-start-center','hub-configuration','hub-forms','hub-documents','hub-workflows','hub-users','hub-spaces','hub-launch','hub-submission','hub-archive','parts','work-order','bol','jsa','jsa-archive','bol-archive','parts-request-archive','work-order-archive','forms-archive','roll-off-swap','roll-off-swap-archive','management','swp'];
       let target = knownTabs.includes(tab) ? tab : 'hub-dashboard';
       const routeOpts = {};
       if (mgmtSection) routeOpts.mgmtSection = mgmtSection;
@@ -27481,7 +27524,9 @@ function goBack() {
 <script src="hub-workflow-designer.js"></script>
 <script src="hub-workflow-simple-builder.js"></script>
 <script src="hub-configuration-center.js"></script>
-<script src="hub-control-room.js"></script>
+<link rel="stylesheet" href="hub-ops-unified.css">
+<script src="hub-ops-unified.js"></script>
+<script src="hub-control-room-unified.js"></script>
 <script src="hub.js"></script>
 </body>
 </html>
