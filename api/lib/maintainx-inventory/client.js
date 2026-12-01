@@ -1,0 +1,311 @@
+'use strict';
+
+/**
+ * MaintainX inventory HTTP client.
+ * Server-side only. Never logs API keys or full bearer tokens.
+ */
+
+const MAINTAINX_ORIGIN = 'https://api.getmaintainx.com';
+const MAINTAINX_BASE = `${MAINTAINX_ORIGIN}/v1`;
+const ALLOWED_RESOURCE_PATHS = new Set(['/locations', '/assets', '/workorders']);
+
+const DEFAULT_TIMEOUT_MS = Number(process.env.MAINTAINX_TIMEOUT_MS || 30_000);
+const DEFAULT_MAX_RETRIES = Number(process.env.MAINTAINX_MAX_RETRIES || 4);
+const DEFAULT_PAGE_LIMIT = Number(process.env.MAINTAINX_PAGE_LIMIT || 100);
+const DEFAULT_MIN_INTERVAL_MS = Number(process.env.MAINTAINX_MIN_INTERVAL_MS || 120);
+
+function orgScope() {
+  return String(process.env.MAINTAINX_ORG_ID || process.env.MAINTAINX_ORG_SCOPE || 'default');
+}
+
+function getApiKey() {
+  const key = process.env.MAINTAINX_API_KEY;
+  if (!key) {
+    const err = new Error('MAINTAINX_API_KEY is not configured');
+    err.code = 'MAINTAINX_NOT_CONFIGURED';
+    err.status = 503;
+    throw err;
+  }
+  return key;
+}
+
+function connectionStatus() {
+  const configured = Boolean(process.env.MAINTAINX_API_KEY);
+  return {
+    configured,
+    origin: MAINTAINX_ORIGIN,
+    org_scope: orgScope(),
+    org_header_configured: Boolean(process.env.MAINTAINX_ORG_ID),
+    page_limit: DEFAULT_PAGE_LIMIT,
+    sync_interval_minutes: Number(process.env.MAINTAINX_SYNC_INTERVAL_MINUTES || 15),
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function jitter(baseMs) {
+  const spread = Math.floor(baseMs * 0.3);
+  return baseMs + Math.floor(Math.random() * (spread + 1));
+}
+
+/**
+ * Restrict pagination URLs to MaintainX API origin + expected resource paths.
+ * Accepts absolute URLs or relative /v1/... paths from nextPageUrl.
+ */
+function resolvePaginationUrl(nextPageUrl, resource) {
+  if (!nextPageUrl) return null;
+  const expectedPath = `/${resource}`;
+  let url;
+  try {
+    url = new URL(nextPageUrl, MAINTAINX_BASE);
+  } catch {
+    const err = new Error('Invalid MaintainX pagination URL');
+    err.code = 'MX_PAGINATION_URL_INVALID';
+    throw err;
+  }
+  if (url.origin !== MAINTAINX_ORIGIN) {
+    const err = new Error('MaintainX pagination URL origin rejected');
+    err.code = 'MX_PAGINATION_ORIGIN_REJECTED';
+    throw err;
+  }
+  if (!url.pathname.startsWith('/v1/')) {
+    const err = new Error('MaintainX pagination path rejected');
+    err.code = 'MX_PAGINATION_PATH_REJECTED';
+    throw err;
+  }
+  const resourcePath = url.pathname.slice('/v1'.length).split('?')[0];
+  const normalized = resourcePath.endsWith('/') ? resourcePath.slice(0, -1) : resourcePath;
+  if (!ALLOWED_RESOURCE_PATHS.has(normalized) || normalized !== expectedPath) {
+    const err = new Error(`MaintainX pagination resource mismatch for ${resource}`);
+    err.code = 'MX_PAGINATION_RESOURCE_REJECTED';
+    throw err;
+  }
+  return url.toString();
+}
+
+async function maintainxRequest(pathOrUrl, { method = 'GET', body = null, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const apiKey = getApiKey();
+  const url = pathOrUrl.startsWith('http')
+    ? pathOrUrl
+    : `${MAINTAINX_BASE}${pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`}`;
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    Accept: 'application/json',
+  };
+  if (process.env.MAINTAINX_ORG_ID) {
+    headers['x-organization-id'] = process.env.MAINTAINX_ORG_ID;
+  }
+
+  const opts = { method, headers };
+  if (body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  opts.signal = controller.signal;
+
+  try {
+    const res = await fetch(url, opts);
+    const text = await res.text();
+    let json;
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = { raw: text.slice(0, 500) };
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      json,
+      headers: {
+        retryAfter: res.headers.get('retry-after'),
+      },
+    };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      const timeout = new Error('MaintainX request timed out');
+      timeout.code = 'MX_TIMEOUT';
+      timeout.status = 504;
+      throw timeout;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function maintainxRequestWithRetry(pathOrUrl, options = {}) {
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+  let attempt = 0;
+  let lastError;
+
+  while (attempt <= maxRetries) {
+    try {
+      const result = await maintainxRequest(pathOrUrl, options);
+      if (result.status === 429 || result.status >= 500) {
+        const retryAfterSec = Number(result.headers.retryAfter || 0);
+        const backoff = retryAfterSec > 0
+          ? retryAfterSec * 1000
+          : jitter(Math.min(1000 * 2 ** attempt, 30_000));
+        if (attempt >= maxRetries) {
+          const err = new Error(`MaintainX upstream error HTTP ${result.status}`);
+          err.code = result.status === 429 ? 'MX_RATE_LIMITED' : 'MX_UPSTREAM_ERROR';
+          err.status = result.status;
+          err.detail = result.json;
+          throw err;
+        }
+        await sleep(backoff);
+        attempt += 1;
+        continue;
+      }
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (err.code === 'MX_TIMEOUT' || err.code === 'MX_RATE_LIMITED' || err.code === 'MX_UPSTREAM_ERROR') {
+        if (attempt >= maxRetries) throw err;
+        await sleep(jitter(Math.min(1000 * 2 ** attempt, 30_000)));
+        attempt += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError || new Error('MaintainX request failed');
+}
+
+/**
+ * Paginate a MaintainX collection using cursor / nextPageUrl.
+ * @param {'locations'|'assets'|'workorders'} resource
+ */
+async function paginateResource(resource, {
+  limit = DEFAULT_PAGE_LIMIT,
+  maxPages = Number(process.env.MAINTAINX_MAX_PAGES || 500),
+  query = {},
+  onPage = null,
+  signal = null,
+} = {}) {
+  if (!ALLOWED_RESOURCE_PATHS.has(`/${resource}`)) {
+    const err = new Error(`Unsupported MaintainX resource: ${resource}`);
+    err.code = 'MX_UNSUPPORTED_RESOURCE';
+    throw err;
+  }
+
+  const collectionKey = resource;
+  const seenCursors = new Set();
+  const seenIds = new Set();
+  const records = [];
+  let cursor = query.cursor || null;
+  let pages = 0;
+  let nextPageUrl = null;
+  let duplicates = 0;
+
+  while (pages < maxPages) {
+    if (signal?.aborted) {
+      const err = new Error('MaintainX pagination aborted');
+      err.code = 'MX_ABORTED';
+      throw err;
+    }
+
+    let requestUrl;
+    if (nextPageUrl) {
+      requestUrl = resolvePaginationUrl(nextPageUrl, resource);
+    } else {
+      const params = new URLSearchParams();
+      params.set('limit', String(limit));
+      if (cursor) params.set('cursor', cursor);
+      for (const [k, v] of Object.entries(query)) {
+        if (k === 'cursor' || k === 'limit' || v == null || v === '') continue;
+        params.set(k, String(v));
+      }
+      requestUrl = `/${resource}?${params.toString()}`;
+    }
+
+    if (cursor) {
+      if (seenCursors.has(cursor)) {
+        const err = new Error('MaintainX pagination cursor loop detected');
+        err.code = 'MX_PAGINATION_LOOP';
+        throw err;
+      }
+      seenCursors.add(cursor);
+    }
+
+    const result = await maintainxRequestWithRetry(requestUrl);
+    if (!result.ok) {
+      const err = new Error(`MaintainX ${resource} list failed`);
+      err.code = 'MX_LIST_FAILED';
+      err.status = result.status;
+      err.detail = result.json;
+      throw err;
+    }
+
+    const pageRecords = Array.isArray(result.json?.[collectionKey]) ? result.json[collectionKey] : [];
+    pages += 1;
+
+    for (const row of pageRecords) {
+      const id = row?.id != null ? String(row.id) : null;
+      if (!id) continue;
+      if (seenIds.has(id)) {
+        duplicates += 1;
+        continue;
+      }
+      seenIds.add(id);
+      records.push(row);
+    }
+
+    if (typeof onPage === 'function') {
+      await onPage({
+        page: pages,
+        pageCount: pageRecords.length,
+        totalSoFar: records.length,
+        nextCursor: result.json?.nextCursor || null,
+      });
+    }
+
+    const nextCursor = result.json?.nextCursor || null;
+    nextPageUrl = result.json?.nextPageUrl || null;
+    if (!nextCursor && !nextPageUrl) break;
+    if (nextCursor) cursor = String(nextCursor);
+    else {
+      // Derive cursor from validated nextPageUrl when only URL is present.
+      const validated = resolvePaginationUrl(nextPageUrl, resource);
+      const u = new URL(validated);
+      cursor = u.searchParams.get('cursor');
+      if (!cursor) break;
+    }
+
+    await sleep(DEFAULT_MIN_INTERVAL_MS);
+  }
+
+  if (pages >= maxPages) {
+    const err = new Error(`MaintainX ${resource} pagination exceeded max pages (${maxPages})`);
+    err.code = 'MX_PAGINATION_INCOMPLETE';
+    err.partial = { records, pages, duplicates };
+    throw err;
+  }
+
+  return {
+    resource,
+    records,
+    pages,
+    duplicates,
+    complete: true,
+    org_scope: orgScope(),
+  };
+}
+
+module.exports = {
+  MAINTAINX_ORIGIN,
+  MAINTAINX_BASE,
+  orgScope,
+  connectionStatus,
+  getApiKey,
+  resolvePaginationUrl,
+  maintainxRequest,
+  maintainxRequestWithRetry,
+  paginateResource,
+};
