@@ -68,8 +68,15 @@ async function approveEnvelope(ctx,id) {
  for(const {s,token} of invites){await c.query(`UPDATE wos_legal_signers SET access_token_hash=$2,token_expires_at=now()+interval '7 days',status='invited' WHERE id=$1`,[s.id,token?core.digestToken(token):null]);}
  await c.query(`UPDATE wos_legal_envelopes SET status='in_progress',reviewed_by=$2,reviewed_at=now() WHERE id=$1`,[id,ctx.actorEmail]);
  await append(c,id,'legally_reviewed_and_invited',ctx.actorEmail,{signers:people.map(s=>s.signer_email),sha256:e.original_sha256});
- const base=String(process.env.PORTAL_BASE_URL||'').replace(/\/$/,'');if(!/^https:\/\//.test(base)&&process.env.NODE_ENV!=='development')core.fail(503,'SECURE_BASE_URL_REQUIRED');
- for(const {s,token} of invites){const url=s.signer_kind==='external'?`${base}/legal-sign.html#t=${encodeURIComponent(token)}`:`${base}/legal-console.html#id=${encodeURIComponent(id)}`;await outbox.enqueue(c,{envelopeId:id,messageType:'invitation',to:s.signer_email,subject:`Signature requested: ${e.title}`,text:`You are invited to review and sign ${e.title}. Open ${url}. You will need a one-time verification code emailed to this address before signing. Do not forward this link.`,expiresAt:new Date(Date.now()+7*86400e3)});}
+ const internalBase=String(process.env.OPERATIONS_PORTAL_BASE_URL||process.env.PORTAL_BASE_URL||'').replace(/\/$/,'');
+ const externalBase=String(process.env.VENDOR_PORTAL_BASE_URL||process.env.PORTAL_BASE_URL||'').replace(/\/$/,'');
+ if((!/^https:\/\//.test(internalBase)||!/^https:\/\//.test(externalBase))&&process.env.NODE_ENV!=='development')core.fail(503,'SECURE_BASE_URL_REQUIRED');
+ for(const {s,token} of invites){
+  const url=s.signer_kind==='external'
+   ?`${externalBase}/legal-sign.html#t=${encodeURIComponent(token)}`
+   :`${internalBase}/legal-console.html#id=${encodeURIComponent(id)}`;
+  await outbox.enqueue(c,{envelopeId:id,messageType:'invitation',to:s.signer_email,subject:`Signature requested: ${e.title}`,text:`You are invited to review and sign ${e.title}. Open ${url}. You will need a one-time verification code emailed to this address before signing. Do not forward this link.`,expiresAt:new Date(Date.now()+7*86400e3)});
+ }
  return {id,status:'in_progress',queued_invitations:people.length};
  });
 }

@@ -60,4 +60,8 @@
 .wos-cr-urgent{border-left:3px solid #b84848;padding-left:8px}
 .wos-cr-kpi{font-weight:700;font-size:20px}
 .wos-cr-detail{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.wos-cr-quick{overflow:auto;margin:8px 0 12px}
+.wos-cr-quick-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.wos-cr-quick-table th,.wos-cr-quick-table td{border:1px solid var(--hub-border,#536174);padding:5px;vertical-align:middle}
+.wos-cr-quick-table input,.wos-cr-quick-table select{width:100%;min-width:0;box-sizing:border-box;background:transparent;color:inherit;border:1px solid transparent;padding:4px}
 @media(max-width:720px){.wos-ops-form{grid-template-columns:1fr}.wos-cr-wide{grid-column:auto}}

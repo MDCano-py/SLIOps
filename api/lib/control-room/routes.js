@@ -313,9 +313,31 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       unit_id: q.unit_id,
       category: q.category,
       priority: q.priority,
+      customer: q.customer,
+      location: q.location,
       ack: q.ack,
     });
     return json(res, 200, { logs });
+  }
+
+  if (path === '/hub/control-room/logs/batch' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.log)) return true;
+    const body = parseBody(req) || {};
+    const stationId = body.station_id;
+    const shiftId = body.shift_id;
+    if (!stationId || !isUuid(stationId) || !shiftId || !isUuid(shiftId)) {
+      return json(res, 400, { error: 'station_id and shift_id required', code: 'INVALID_ID' });
+    }
+    const parity = require('./parity');
+    const rows = (Array.isArray(body.entries) ? body.entries : []).map((e) => ({
+      ...e,
+      station_id: stationId,
+      shift_id: shiftId,
+      created_by: actorEmail,
+    }));
+    const logs = await parity.createLogsBatch(rows, { createLog: store.createLog.bind(store) });
+    recordSecurityAudit('control_room.logs_batch_create', { actor: actorEmail, count: logs.length, station_id: stationId });
+    return json(res, 201, { logs, count: logs.length });
   }
 
   if (path === '/hub/control-room/logs' && method === 'POST') {
@@ -439,6 +461,8 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       station_id: q.station_id,
       status: q.status,
       open_only: q.open_only === 'true',
+      board_kind: q.board_kind || null,
+      pinned: q.pinned === 'true',
     });
     return json(res, 200, { items });
   }
@@ -556,6 +580,10 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       station_id: stationId,
       outgoing_note: body.outgoing_note,
       outgoing_by: actorEmail,
+      departing_operator_email: body.departing_operator_email || null,
+      incoming_operator_email: body.incoming_operator_email || null,
+      shift_label: body.shift_label || null,
+      sections: body.sections || null,
     });
     if (body.complete_outgoing_shift) {
       await store.completeShift(handover.outgoing_shift_id);
@@ -762,6 +790,13 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/supervisor' && method === 'GET') {
     if (!requirePerm(CONTROL_ROOM_PERMS.supervisor)) return true;
     const overview = await store.getSupervisorOverview(q.station_id);
+    const parity = require('./parity');
+    let outstandingAcks = [];
+    try {
+      outstandingAcks = await parity.outstandingAcknowledgements({ stationId: q.station_id, limit: 50 });
+    } catch {
+      outstandingAcks = [];
+    }
     const summary = {
       active_operators: (overview.active_operators || []).length,
       open_board_items: (overview.open_board_items || []).length,
@@ -769,13 +804,292 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       unacknowledged_attention_urgent: (overview.unacknowledged_attention_urgent || []).length,
       coverage_gaps: (overview.coverage_gaps || []).length,
       pending_handover: overview.pending_handover ? 1 : 0,
+      outstanding_acknowledgements: outstandingAcks.length,
     };
     return json(res, 200, {
       ...overview,
+      outstanding_acknowledgements: outstandingAcks,
       summary,
       data_origin: 'Control Room audited WOS records',
       observed_at: new Date().toISOString(),
     });
+  }
+
+  // ---- Feature parity extensions (migration 026) ----
+  const parity = require('./parity');
+
+  if (path === '/hub/control-room/handover-sections/catalog' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    return json(res, 200, { sections: parity.catalogSections() });
+  }
+
+  const hoPrint = path.match(/^\/hub\/control-room\/handovers\/([^/]+)\/print$/);
+  if (hoPrint && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    try {
+      const doc = await parity.buildPrintableHandover(decodeURIComponent(hoPrint[1]));
+      if (!doc) return json(res, 404, { error: 'Handover not found' });
+      return json(res, 200, doc);
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/notes' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    try {
+      const notes = await parity.listNotes({
+        stationId: q.station_id,
+        noteKind: q.note_kind || null,
+        openOnly: q.open_only !== 'false',
+      });
+      return json(res, 200, { notes });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/notes' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.boardManage)) return true;
+    const body = parseBody(req) || {};
+    if (!body.station_id || !body.note_kind || !body.title) {
+      return json(res, 400, { error: 'station_id, note_kind, title required' });
+    }
+    try {
+      const note = await parity.createNote({ ...body, created_by: actorEmail });
+      recordSecurityAudit('control_room.note_create', { actor: actorEmail, note_id: note.id, note_kind: note.note_kind });
+      return json(res, 201, { note });
+    } catch (err) {
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_NOTE_FAILED' });
+    }
+  }
+
+  const notePatch = path.match(/^\/hub\/control-room\/notes\/([^/]+)$/);
+  if (notePatch && method === 'PATCH') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.boardManage)) return true;
+    const body = parseBody(req) || {};
+    try {
+      const note = await parity.updateNote(decodeURIComponent(notePatch[1]), body, actorEmail);
+      if (!note) return json(res, 404, { error: 'Note not found' });
+      return json(res, 200, { note });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/act-items' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    try {
+      const items = await parity.listActItems({
+        stationId: q.station_id,
+        horizon: q.horizon || null,
+        openOnly: q.open_only !== 'false',
+      });
+      return json(res, 200, { items });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/act-items' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.taskManage)) return true;
+    const body = parseBody(req) || {};
+    if (!body.station_id || !body.horizon || !body.title) {
+      return json(res, 400, { error: 'station_id, horizon, title required' });
+    }
+    try {
+      const item = await parity.createActItem({ ...body, created_by: actorEmail });
+      recordSecurityAudit('control_room.act_create', { actor: actorEmail, act_id: item.id, horizon: item.horizon });
+      return json(res, 201, { item });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  const actPatch = path.match(/^\/hub\/control-room\/act-items\/([^/]+)$/);
+  if (actPatch && method === 'PATCH') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.taskManage)) return true;
+    try {
+      const item = await parity.updateActItem(decodeURIComponent(actPatch[1]), parseBody(req) || {}, actorEmail);
+      if (!item) return json(res, 404, { error: 'ACT item not found' });
+      return json(res, 200, { item });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/important-dates' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    try {
+      const dates = await parity.listImportantDates({
+        stationId: q.station_id || null,
+        from: q.from || null,
+        to: q.to || null,
+      });
+      return json(res, 200, { dates });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/important-dates' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.scheduleManage)) return true;
+    const body = parseBody(req) || {};
+    if (!body.title || !body.event_date) return json(res, 400, { error: 'title and event_date required' });
+    try {
+      const date = await parity.createImportantDate({ ...body, created_by: actorEmail });
+      return json(res, 201, { date });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/coverage-requests' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    try {
+      const requests = await parity.listCoverageRequests({ stationId: q.station_id, status: q.status || null });
+      return json(res, 200, { requests });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/coverage-requests' && method === 'POST') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    const body = parseBody(req) || {};
+    if (!body.station_id || !body.work_date || !body.reason) {
+      return json(res, 400, { error: 'station_id, work_date, reason required' });
+    }
+    try {
+      const request = await parity.createCoverageRequest({ ...body, requested_by: actorEmail });
+      recordSecurityAudit('control_room.coverage_request', { actor: actorEmail, id: request.id });
+      return json(res, 201, { request });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  const covReview = path.match(/^\/hub\/control-room\/coverage-requests\/([^/]+)\/(approve|decline|cancel|fill)$/);
+  if (covReview && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.scheduleManage)) return true;
+    const body = parseBody(req) || {};
+    const statusMap = { approve: 'approved', decline: 'declined', cancel: 'cancelled', fill: 'filled' };
+    try {
+      const request = await parity.reviewCoverageRequest(decodeURIComponent(covReview[1]), {
+        status: statusMap[covReview[2]],
+        covered_by_email: body.covered_by_email || null,
+        review_note: body.note || null,
+        reviewed_by: actorEmail,
+      });
+      if (!request) return json(res, 404, { error: 'Coverage request not found' });
+      return json(res, 200, { request });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/roster' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    try {
+      return json(res, 200, { roster: await parity.listRoster(q.station_id) });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/roster' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.supervisor) && !hasElevated(permissions)) {
+      return json(res, 403, authErrors.wosForbiddenBody());
+    }
+    const body = parseBody(req) || {};
+    if (!body.station_id || !body.employee_email || !body.roster_role) {
+      return json(res, 400, { error: 'station_id, employee_email, roster_role required' });
+    }
+    try {
+      const entry = await parity.upsertRosterEntry({ ...body, created_by: actorEmail });
+      recordSecurityAudit('control_room.roster_upsert', {
+        actor: actorEmail,
+        station_id: entry.station_id,
+        employee_email: entry.employee_email,
+        roster_role: entry.roster_role,
+      });
+      return json(res, 201, { entry });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  const taskAssignees = path.match(/^\/hub\/control-room\/tasks\/([^/]+)\/assignees$/);
+  if (taskAssignees && method === 'PUT') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.taskManage)) return true;
+    const body = parseBody(req) || {};
+    const emails = Array.isArray(body.emails)
+      ? body.emails
+      : Array.isArray(body.assignees)
+        ? body.assignees
+        : String(body.assignee_emails || '')
+            .split(/[,;\s]+/)
+            .filter(Boolean);
+    try {
+      const assignees = await parity.setTaskAssignees(decodeURIComponent(taskAssignees[1]), emails, actorEmail);
+      return json(res, 200, { assignees });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  const taskProgress = path.match(/^\/hub\/control-room\/tasks\/([^/]+)\/progress$/);
+  if (taskProgress && method === 'PATCH') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.taskManage)) return true;
+    try {
+      const task = await parity.updateTaskProgress(decodeURIComponent(taskProgress[1]), parseBody(req) || {}, actorEmail);
+      if (!task) return json(res, 404, { error: 'Task not found' });
+      return json(res, 200, { task });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/reports/outstanding-acks' && method === 'GET') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.supervisor)) return true;
+    try {
+      const rows = await parity.outstandingAcknowledgements({
+        stationId: q.station_id || null,
+        limit: q.limit,
+      });
+      return json(res, 200, { rows, generated_at: new Date().toISOString() });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/reports/shift-log-print' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    try {
+      const doc = await parity.shiftLogPrintPayload({
+        stationId: q.station_id,
+        shiftId: q.shift_id || null,
+        from: q.from || null,
+        to: q.to || null,
+      });
+      return json(res, 200, doc);
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
+    }
   }
 
   return json(res, 404, { error: 'Control Room route not found', path });

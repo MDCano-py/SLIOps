@@ -25,9 +25,30 @@ const CODE_REJECT_BODY = {
   code: 'invalid_code',
 };
 
+function vendorPortalBaseUrl() {
+  return String(
+    process.env.VENDOR_PORTAL_BASE_URL ||
+      process.env.PORTAL_BASE_URL ||
+      process.env.PUBLIC_BASE_URL ||
+      ''
+  ).replace(/\/$/, '');
+}
+
+function employeePortalBaseUrl() {
+  return String(process.env.PORTAL_BASE_URL || process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+}
+
 function inviteUrl(token) {
-  const base = (process.env.PORTAL_BASE_URL || process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
-  const rel = `/vendor-workspace.html?token=${encodeURIComponent(token)}`;
+  // Vendor invitations resolve to the external vendor portal when configured.
+  const base = vendorPortalBaseUrl();
+  const rel = `/vendor-portal.html?token=${encodeURIComponent(token)}`;
+  if (base) return `${base}${rel.startsWith('/') ? rel : `/${rel}`}`;
+  return publicPath(rel, getAppBasePath());
+}
+
+function employeeLegalSignUrl(fragment) {
+  const base = employeePortalBaseUrl();
+  const rel = `/legal-sign.html${fragment || ''}`;
   if (base) return `${base}${rel.startsWith('/') ? rel : `/${rel}`}`;
   return publicPath(rel, getAppBasePath());
 }
@@ -101,7 +122,7 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
         vendorIdBound: true,
         contactEmail: contact.email,
         sessionExpiresAt: session.expiresAt,
-        redirect: publicPath('/vendor-workspace.html', getAppBasePath()),
+        redirect: publicPath('/vendor-portal.html', getAppBasePath()),
       });
     } catch (err) {
       const code = err.code || err.message || 'consume_failed';
@@ -220,7 +241,9 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
         vendorIdBound: true,
         contactEmail: matches[0].email,
         sessionExpiresAt: session.expiresAt,
-        redirect: publicPath('/vendor-workspace.html', getAppBasePath()),
+        redirect: vendorPortalBaseUrl()
+          ? `${vendorPortalBaseUrl()}/vendor-portal.html`
+          : publicPath('/vendor-portal.html', getAppBasePath()),
       });
     } catch (err) {
       if (!err || err.code !== 'invalid_code') {
@@ -271,7 +294,94 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
 
     const view = toExternalVendorView(mine, { contact: resolved.contact });
     assertNoInternalLeak(view);
-    return res.status(200).json({ ok: true, vendor: view });
+    let submissions = [];
+    try {
+      const ext = require('../external-submissions');
+      submissions = await ext.listSubmissionsForVendor(resolved.vendorId, {
+        contactId: resolved.contact?.id || null,
+      });
+    } catch {
+      submissions = [];
+    }
+    return res.status(200).json({ ok: true, vendor: view, submissions });
+  }
+
+  // ---------- External: vendor-scoped draft/submit (pending employee review) ----------
+  if (path === '/vendor/workspace/submissions' || path === '/vendor/workspace/submissions/') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
+    const resolved = await sessions.resolveVendorSession(req);
+    if (!resolved) return jsonError(res, 401, 'VENDOR_AUTH_REQUIRED', 'Vendor session required');
+    const mine = typeof vendorStore.getVendorRecordById === 'function'
+      ? await vendorStore.getVendorRecordById(resolved.vendorId)
+      : null;
+    if (!mine) return jsonError(res, 404, 'VENDOR_NOT_FOUND', 'Vendor record not found');
+    try {
+      assertVendorCompanyScope(resolved.vendorId, mine.id);
+    } catch (err) {
+      return jsonError(res, 403, err.code || 'VENDOR_SCOPE_DENIED', 'Not authorized for that vendor');
+    }
+
+    const ext = require('../external-submissions');
+    if (req.method === 'GET') {
+      const submissions = await ext.listSubmissionsForVendor(resolved.vendorId, {
+        contactId: resolved.contact?.id || null,
+      });
+      return res.status(200).json({ ok: true, submissions });
+    }
+
+    const body = readJsonBody(req);
+    const kind = String(body.kind || '').trim();
+    const allowedKinds = new Set([
+      ext.MESSAGE_KINDS.VENDOR_PROFILE_SUBMITTED,
+      ext.MESSAGE_KINDS.VENDOR_CONTACT_SUBMITTED,
+      ext.MESSAGE_KINDS.VENDOR_FORM_DRAFT_SAVED,
+      ext.MESSAGE_KINDS.VENDOR_FORM_SUBMITTED,
+      ext.MESSAGE_KINDS.VENDOR_DOCUMENT_UPLOADED,
+      ext.MESSAGE_KINDS.VENDOR_CORRECTION_RESPONSE,
+    ]);
+    if (!allowedKinds.has(kind)) {
+      return jsonError(res, 400, 'INVALID_KIND', 'Unsupported submission kind');
+    }
+    const status = body.submit === true || body.status === 'submitted' ? 'submitted' : 'draft';
+    try {
+      const row = await ext.saveSubmission({
+        vendorId: resolved.vendorId,
+        contactId: resolved.contact?.id || null,
+        vendorRef: mine.refNumber || mine.ref || String(resolved.vendorId),
+        kind,
+        status,
+        payload: body.payload || {},
+        objectKey: body.objectKey || null,
+        contentType: body.contentType || null,
+        sha256: body.sha256 || null,
+        idempotencyKey: body.idempotencyKey || null,
+      });
+      await writeAudit({
+        eventType: status === 'submitted' ? 'vendor_external_submitted' : 'vendor_external_draft_saved',
+        vendorId: resolved.vendorId,
+        contactId: resolved.contact?.id,
+        actorKind: 'vendor_contact',
+        actorId: resolved.contact?.email || '',
+        detail: kind,
+        meta: { submission_id: row.id, status },
+      });
+      return res.status(status === 'submitted' ? 201 : 200).json({
+        ok: true,
+        submission: {
+          id: row.id,
+          kind: row.kind,
+          status: row.status,
+          idempotency_key: row.idempotency_key,
+          updated_at: row.updated_at,
+          submitted_at: row.submitted_at,
+        },
+        note: 'Submissions remain pending employee review. Vendors cannot approve themselves.',
+      });
+    } catch (err) {
+      return jsonError(res, err.status || 400, err.code || 'SUBMISSION_FAILED', err.message || 'Submission failed');
+    }
   }
 
   // ---------- Internal: contacts list / invite ----------
@@ -449,7 +559,9 @@ function isVendorIdentityPublicPath(pathOnly) {
     pathOnly === '/vendor/auth/me' ||
     pathOnly === '/vendor/auth/logout' ||
     pathOnly === '/vendor/workspace' ||
-    pathOnly === '/vendor/workspace/'
+    pathOnly === '/vendor/workspace/' ||
+    pathOnly === '/vendor/workspace/submissions' ||
+    pathOnly === '/vendor/workspace/submissions/'
   );
 }
 
@@ -457,4 +569,7 @@ module.exports = {
   handleVendorIdentityRoute,
   isVendorIdentityPublicPath,
   inviteUrl,
+  vendorPortalBaseUrl,
+  employeePortalBaseUrl,
+  employeeLegalSignUrl,
 };

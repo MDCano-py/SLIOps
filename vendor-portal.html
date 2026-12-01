@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Streamline · Vendor Portal</title>
+  <meta name="referrer" content="no-referrer">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="hub.css" />
+  <link rel="stylesheet" href="hub-themes.css" />
+  <style>
+    :root {
+      --vw-teal: #0f766e;
+      --vw-ink: #122023;
+      --vw-mute: #5b6b6e;
+      --vw-line: rgba(18, 32, 35, 0.12);
+      --vw-surface: rgba(255, 255, 255, 0.72);
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'DM Sans', system-ui, sans-serif;
+      color: var(--vw-ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(15, 118, 110, 0.18), transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, rgba(15, 118, 110, 0.08), transparent 50%),
+        linear-gradient(180deg, #eef4f4 0%, #f7fafb 40%, #eef3f4 100%);
+    }
+    .shell { max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
+    .brand {
+      font-weight: 700;
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+      color: var(--vw-teal);
+      margin: 0 0 0.35rem;
+    }
+    .sub { color: var(--vw-mute); margin: 0 0 1.5rem; font-size: 0.95rem; }
+    .panel {
+      background: var(--vw-surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--vw-line);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .panel h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+    .row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--vw-line); font-size: 0.92rem; }
+    .row:last-child { border-bottom: 0; }
+    .muted { color: var(--vw-mute); }
+    .pill {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(15, 118, 110, 0.12);
+      color: var(--vw-teal);
+    }
+    .actions { list-style: none; margin: 0; padding: 0; }
+    .actions li {
+      padding: 0.65rem 0;
+      border-bottom: 1px solid var(--vw-line);
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      align-items: center;
+    }
+    .actions li:last-child { border-bottom: 0; }
+    .err { color: #9a3412; }
+    .ok { color: var(--vw-teal); }
+    .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
+    button {
+      font: inherit;
+      border: 1px solid var(--vw-line);
+      background: #fff;
+      border-radius: 8px;
+      padding: 0.45rem 0.8rem;
+      cursor: pointer;
+      color: var(--vw-ink);
+    }
+    button.primary { background: var(--vw-teal); color: #fff; border-color: transparent; }
+    label { display: block; font-size: 0.85rem; margin: 0.75rem 0 0.3rem; }
+    input, textarea {
+      width: 100%;
+      box-sizing: border-box;
+      font: inherit;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid var(--vw-line);
+    }
+    textarea { resize: vertical; min-height: 72px; }
+    form button { margin-top: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div>
+        <h1 class="brand">Streamline</h1>
+        <p class="sub">Vendor Portal — company information, documents, and agreements</p>
+      </div>
+      <button type="button" id="logoutBtn" hidden>Sign out</button>
+    </div>
+    <div id="status" class="panel">Loading…</div>
+    <form id="otpForm" class="panel" hidden>
+      <h2>Vendor sign-in</h2>
+      <p class="muted">Use the email on your vendor account. We will send a 6-digit code that expires in 5 minutes.</p>
+      <label for="otpEmail">Email</label>
+      <input id="otpEmail" name="email" type="email" autocomplete="username" required />
+      <button type="submit" class="primary" id="otpRequest">Email me a code</button>
+      <div id="otpCodeRow" hidden>
+        <label for="otpCode">Verification code</label>
+        <input id="otpCode" name="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" />
+        <button type="button" class="primary" id="otpVerify">Sign in</button>
+      </div>
+      <p id="otpMsg" class="muted"></p>
+    </form>
+    <div id="main" hidden></div>
+  </div>
+  <script>
+    (function () {
+      const params = new URLSearchParams(location.search);
+      const inviteToken = params.get('token') || '';
+      const statusEl = document.getElementById('status');
+      const main = document.getElementById('main');
+      const logoutBtn = document.getElementById('logoutBtn');
+      const otpForm = document.getElementById('otpForm');
+      const otpCodeRow = document.getElementById('otpCodeRow');
+      const otpMsg = document.getElementById('otpMsg');
+
+      function apiPath(p) {
+        const base = (document.querySelector('base') && document.querySelector('base').href) || '';
+        // Same pattern as cfg-action / hub: maintainx proxy
+        const root = location.pathname.replace(/\/[^/]*$/, '') || '';
+        return (root || '') + '/api/maintainx?path=' + encodeURIComponent(p);
+      }
+
+      async function api(path, opts) {
+        const res = await fetch(apiPath(path), Object.assign({
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+        }, opts || {}));
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          const err = new Error(data.error || ('HTTP ' + res.status));
+          err.code = data.code;
+          throw err;
+        }
+        return data;
+      }
+
+      function esc(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderWorkspace(payload) {
+        const v = payload.vendor || {};
+        const contact = v.sessionContact || {};
+        const outstanding = v.outstandingActions || [];
+        const completed = v.completedActions || [];
+        const submissions = payload.submissions || [];
+        statusEl.hidden = true;
+        main.hidden = false;
+        logoutBtn.hidden = false;
+        main.innerHTML =
+          '<div class="panel">' +
+            '<h2>' + esc(v.companyName || 'Vendor') + ' <span class="pill">' + esc(v.overallStatus || '') + '</span></h2>' +
+            '<div class="row"><span class="muted">Reference</span><span>' + esc(v.refNumber || '') + '</span></div>' +
+            '<div class="row"><span class="muted">Signed in as</span><span>' + esc(contact.name || contact.email || '') + '</span></div>' +
+            '<div class="row"><span class="muted">Onboarding</span><span>' +
+              esc(String((v.onboardingProgress && v.onboardingProgress.completedCount) || 0)) +
+              ' completed · ' +
+              esc(String((v.onboardingProgress && v.onboardingProgress.outstandingCount) || 0)) +
+              ' outstanding</span></div>' +
+            '<p class="muted">This portal never shows employee directories, other vendors, or internal Control Room data.</p>' +
+          '</div>' +
+          '<div class="panel"><h2>Needs your attention</h2>' +
+            (outstanding.length
+              ? '<ul class="actions">' + outstanding.map(function (a) {
+                  return '<li><span>' + esc(a.label) + '</span><span class="muted">' + esc(a.status) + '</span></li>';
+                }).join('') + '</ul>'
+              : '<p class="ok">No outstanding actions right now.</p>') +
+          '</div>' +
+          '<div class="panel"><h2>Company information</h2>' +
+            '<form id="profileForm">' +
+              '<label>Legal company name<input name="companyName" value="' + esc(v.companyName || '') + '" required></label>' +
+              '<label>Primary contact name<input name="contactName" value="' + esc(v.contactName || contact.name || '') + '" required></label>' +
+              '<label>Contact email<input name="contactEmail" type="email" value="' + esc(v.contactEmail || contact.email || '') + '" required></label>' +
+              '<label>Phone<input name="contactPhone" value="' + esc(v.contactPhone || '') + '"></label>' +
+              '<label>Service description<textarea name="serviceDescription" rows="3">' + esc(v.serviceDescription || '') + '</textarea></label>' +
+              '<button type="button" id="saveDraftBtn">Save draft</button> ' +
+              '<button type="submit" class="primary">Submit for review</button>' +
+              '<p id="profileMsg" class="muted"></p>' +
+            '</form>' +
+          '</div>' +
+          '<div class="panel"><h2>Your submissions</h2>' +
+            (submissions.length
+              ? '<ul class="actions">' + submissions.map(function (s) {
+                  return '<li><span>' + esc(s.kind) + '</span><span class="muted">' + esc(s.status) + '</span></li>';
+                }).join('') + '</ul>'
+              : '<p class="muted">No drafts or submissions yet. Submitted items stay pending employee review.</p>') +
+          '</div>' +
+          '<div class="panel"><h2>Completed</h2>' +
+            (completed.length
+              ? '<ul class="actions">' + completed.map(function (a) {
+                  return '<li><span>' + esc(a.label) + '</span><span class="muted">' + esc(a.status) + '</span></li>';
+                }).join('') + '</ul>'
+              : '<p class="muted">Nothing completed yet.</p>') +
+          '</div>' +
+          '<div class="panel"><h2>Documents</h2>' +
+            '<p class="muted">Upload tax, compliance, or certificate-of-insurance files when requested. Files are quarantined and scanned before employee review.</p>' +
+            '<form id="docForm">' +
+              '<label>Document type<select name="docType"><option value="tax">Tax / W-9</option><option value="insurance">Certificate of insurance</option><option value="compliance">Compliance</option><option value="other">Other</option></select></label>' +
+              '<label>Notes<textarea name="notes" rows="2" placeholder="What this file is for"></textarea></label>' +
+              '<label>File name reference<input name="fileName" placeholder="e.g. coi-2026.pdf" required></label>' +
+              '<button type="submit" class="primary">Submit document notice</button>' +
+              '<p id="docMsg" class="muted">Binary upload to the public quarantine bucket is provisioned with the Vendor Bridge. Until then, this records a pending document submission for employee follow-up.</p>' +
+            '</form>' +
+          '</div>' +
+          '<div class="panel"><h2>Agreements</h2><p class="muted">Assigned NDA/MSA signing links are emailed separately and open on the authorized signing page for your invitation. Legal signing remains disabled until Streamline completes email and security prerequisites.</p></div>';
+
+        const form = document.getElementById('profileForm');
+        const msg = document.getElementById('profileMsg');
+        async function postProfile(submit) {
+          msg.textContent = submit ? 'Submitting…' : 'Saving draft…';
+          const fd = new FormData(form);
+          const payload = {
+            companyName: fd.get('companyName'),
+            contactName: fd.get('contactName'),
+            contactEmail: fd.get('contactEmail'),
+            contactPhone: fd.get('contactPhone'),
+            serviceDescription: fd.get('serviceDescription'),
+          };
+          try {
+            await api('/vendor/workspace/submissions', {
+              method: 'POST',
+              body: JSON.stringify({
+                kind: submit ? 'vendor.profile.submitted' : 'vendor.form.draft_saved',
+                submit: !!submit,
+                payload: payload,
+              }),
+            });
+            msg.textContent = submit
+              ? 'Submitted for employee review. You cannot approve this yourself.'
+              : 'Draft saved.';
+            await loadWorkspace();
+          } catch (err) {
+            msg.textContent = err.message || 'Unable to save';
+          }
+        }
+        document.getElementById('saveDraftBtn').onclick = function () { postProfile(false); };
+        form.onsubmit = function (ev) { ev.preventDefault(); postProfile(true); };
+
+        const docForm = document.getElementById('docForm');
+        const docMsg = document.getElementById('docMsg');
+        if (docForm) {
+          docForm.onsubmit = async function (ev) {
+            ev.preventDefault();
+            const fd = new FormData(docForm);
+            docMsg.textContent = 'Submitting…';
+            try {
+              await api('/vendor/workspace/submissions', {
+                method: 'POST',
+                body: JSON.stringify({
+                  kind: 'vendor.form.submitted',
+                  submit: true,
+                  payload: {
+                    form: 'document_notice',
+                    doc_type: fd.get('docType'),
+                    notes: fd.get('notes'),
+                    file_name: fd.get('fileName'),
+                    awaiting_quarantine_upload: true,
+                  },
+                }),
+              });
+              docMsg.textContent = 'Document notice recorded for employee review.';
+              await loadWorkspace();
+            } catch (err) {
+              docMsg.textContent = err.message || 'Unable to submit document';
+            }
+          };
+        }
+      }
+
+      async function loadWorkspace() {
+        const data = await api('/vendor/workspace');
+        renderWorkspace(data);
+      }
+
+      logoutBtn.addEventListener('click', async function () {
+        try {
+          await api('/vendor/auth/logout', { method: 'POST', body: '{}' });
+        } catch (_) { /* ignore */ }
+        statusEl.hidden = false;
+        main.hidden = true;
+        logoutBtn.hidden = true;
+        statusEl.innerHTML = '<p class="ok">Signed out.</p>';
+      });
+
+      function showSignIn(message) {
+        statusEl.hidden = true;
+        main.hidden = true;
+        logoutBtn.hidden = true;
+        otpForm.hidden = false;
+        if (message) otpMsg.textContent = message;
+      }
+
+      otpForm.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const email = document.getElementById('otpEmail').value.trim();
+        otpMsg.textContent = 'Sending…';
+        try {
+          const data = await api('/vendor/auth/code/request', {
+            method: 'POST',
+            body: JSON.stringify({ email: email }),
+          });
+          otpCodeRow.hidden = false;
+          otpMsg.textContent = data.message || 'If an active vendor account matches that email, a verification code has been sent.';
+        } catch (err) {
+          otpMsg.textContent = err.message || 'Unable to send a code';
+        }
+      });
+
+      document.getElementById('otpVerify').addEventListener('click', async function () {
+        const email = document.getElementById('otpEmail').value.trim();
+        const code = document.getElementById('otpCode').value.trim();
+        otpMsg.textContent = 'Checking code…';
+        try {
+          await api('/vendor/auth/code/verify', {
+            method: 'POST',
+            body: JSON.stringify({ email: email, code: code }),
+          });
+          otpForm.hidden = true;
+          await loadWorkspace();
+        } catch (err) {
+          otpMsg.textContent = err.message || 'Invalid or expired verification code';
+        }
+      });
+
+      async function boot() {
+        try {
+          if (inviteToken) {
+            statusEl.textContent = 'Verifying invitation…';
+            await api('/vendor/auth/consume?token=' + encodeURIComponent(inviteToken), {
+              method: 'POST',
+              body: JSON.stringify({ token: inviteToken }),
+            });
+            // Drop token from URL so refresh does not re-consume
+            if (history.replaceState) {
+              const u = new URL(location.href);
+              u.searchParams.delete('token');
+              history.replaceState({}, '', u.pathname + u.search + u.hash);
+            }
+          }
+          await loadWorkspace();
+        } catch (err) {
+          if (!inviteToken || err.code === 'VENDOR_AUTH_REQUIRED') {
+            showSignIn('Sign in with your vendor email, or open the invitation link you were sent.');
+            return;
+          }
+          showSignIn(err.message || 'Unable to open vendor workspace');
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,451 @@
+'use strict';
+
+/**
+ * Control Room feature-parity helpers (handover sections, notes, ACT, coverage, roster, print).
+ */
+const hubPg = require('../hub/db/postgres');
+const { isTaskOverdue } = require('./logic');
+
+const { pool, tx, nowIso, generateId } = hubPg;
+
+const HANDOVER_SECTION_CATALOG = [
+  { key: 'general_notes', label: 'General notes', sort: 10 },
+  { key: 'departing_incoming', label: 'Departing / incoming operators', sort: 20 },
+  { key: 'mechanical_oos', label: 'Mechanical / OOS', sort: 30 },
+  { key: 'sub_valves_bypasses', label: 'Sub valves / bypasses', sort: 40 },
+  { key: 'buckets_oos', label: 'Buckets OOS', sort: 50 },
+  { key: 'flash_vessel', label: 'Flash vessel', sort: 60 },
+  { key: 'safety_spills', label: 'Safety / spills', sort: 70 },
+  { key: 'unit_conditions', label: 'Unit-specific conditions', sort: 80 },
+  { key: 'important_information', label: 'Important information', sort: 90 },
+  { key: 'upcoming_activities', label: 'Upcoming activities', sort: 100 },
+  { key: 'mocs', label: 'MOCs', sort: 110 },
+  { key: 'long_term_act', label: 'Long-term ACT', sort: 120 },
+  { key: 'short_term_act', label: 'Short-term ACT', sort: 130 },
+  { key: 'active_non_routine', label: 'Active non-routine items', sort: 140 },
+  { key: 'work_orders', label: 'Work-order rows', sort: 150 },
+];
+
+function catalogSections() {
+  return HANDOVER_SECTION_CATALOG.slice();
+}
+
+async function listNotes({ stationId, noteKind = null, openOnly = true } = {}) {
+  const params = [stationId];
+  const where = ['station_id = $1'];
+  if (noteKind) {
+    params.push(noteKind);
+    where.push(`note_kind = $${params.length}`);
+  }
+  if (openOnly) where.push(`status IN ('Open','Monitoring')`);
+  const r = await pool.query(
+    `SELECT * FROM cr_station_notes WHERE ${where.join(' AND ')}
+     ORDER BY pinned DESC, urgency DESC, updated_at DESC NULLS LAST, created_at DESC`,
+    params
+  );
+  return r.rows;
+}
+
+async function createNote(input) {
+  const r = await pool.query(
+    `INSERT INTO cr_station_notes (
+       station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
+       maintainx_wo_id, maintainx_asset_id, created_by
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [
+      input.station_id,
+      input.unit_id || null,
+      input.note_kind,
+      input.title,
+      input.body_text || '',
+      input.urgency || 'Normal',
+      input.status || 'Open',
+      !!input.pinned,
+      input.maintainx_wo_id || null,
+      input.maintainx_asset_id || null,
+      input.created_by,
+    ]
+  );
+  return r.rows[0];
+}
+
+async function updateNote(id, patch, actorEmail) {
+  const r = await pool.query(
+    `UPDATE cr_station_notes SET
+       title = COALESCE($2, title),
+       body_text = COALESCE($3, body_text),
+       urgency = COALESCE($4, urgency),
+       status = COALESCE($5, status),
+       pinned = COALESCE($6, pinned),
+       updated_by = $7,
+       updated_at = now(),
+       closed_by = CASE WHEN $5 IN ('Closed','Archived') THEN $7 ELSE closed_by END,
+       closed_at = CASE WHEN $5 IN ('Closed','Archived') THEN now() ELSE closed_at END
+     WHERE id = $1 RETURNING *`,
+    [
+      id,
+      patch.title ?? null,
+      patch.body_text ?? null,
+      patch.urgency ?? null,
+      patch.status ?? null,
+      typeof patch.pinned === 'boolean' ? patch.pinned : null,
+      actorEmail,
+    ]
+  );
+  return r.rows[0] || null;
+}
+
+async function listActItems({ stationId, horizon = null, openOnly = true } = {}) {
+  const params = [stationId];
+  const where = ['station_id = $1'];
+  if (horizon) {
+    params.push(horizon);
+    where.push(`horizon = $${params.length}`);
+  }
+  if (openOnly) where.push(`status IN ('Open','In Progress')`);
+  const r = await pool.query(
+    `SELECT * FROM cr_act_items WHERE ${where.join(' AND ')}
+     ORDER BY CASE urgency WHEN 'Urgent' THEN 0 WHEN 'Attention' THEN 1 ELSE 2 END,
+              due_at NULLS LAST, created_at DESC`,
+    params
+  );
+  return r.rows.map((row) => ({ ...row, overdue: isTaskOverdue({ ...row, due_at: row.due_at, status: row.status }) }));
+}
+
+async function createActItem(input) {
+  const r = await pool.query(
+    `INSERT INTO cr_act_items (
+       station_id, unit_id, horizon, title, details, urgency, status, owner_email, due_at,
+       linked_board_id, linked_task_id, created_by
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+    [
+      input.station_id,
+      input.unit_id || null,
+      input.horizon,
+      input.title,
+      input.details || null,
+      input.urgency || 'Normal',
+      input.status || 'Open',
+      input.owner_email || null,
+      input.due_at || null,
+      input.linked_board_id || null,
+      input.linked_task_id || null,
+      input.created_by,
+    ]
+  );
+  return r.rows[0];
+}
+
+async function updateActItem(id, patch, actorEmail) {
+  const r = await pool.query(
+    `UPDATE cr_act_items SET
+       title = COALESCE($2, title),
+       details = COALESCE($3, details),
+       urgency = COALESCE($4, urgency),
+       status = COALESCE($5, status),
+       owner_email = COALESCE($6, owner_email),
+       due_at = COALESCE($7, due_at),
+       updated_at = now(),
+       completed_by = CASE WHEN $5 = 'Completed' THEN $8 ELSE completed_by END,
+       completed_at = CASE WHEN $5 = 'Completed' THEN now() ELSE completed_at END
+     WHERE id = $1 RETURNING *`,
+    [
+      id,
+      patch.title ?? null,
+      patch.details ?? null,
+      patch.urgency ?? null,
+      patch.status ?? null,
+      patch.owner_email ?? null,
+      patch.due_at ?? null,
+      actorEmail,
+    ]
+  );
+  return r.rows[0] || null;
+}
+
+async function saveHandoverSections(handoverId, stationId, sections = {}) {
+  const rows = [];
+  for (const meta of HANDOVER_SECTION_CATALOG) {
+    const body = sections[meta.key];
+    if (body == null || String(body).trim() === '') continue;
+    const r = await pool.query(
+      `INSERT INTO cr_handover_sections (
+         handover_id, station_id, section_key, section_label, body_text, sort_order
+       ) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (handover_id, section_key) DO UPDATE SET
+         body_text = EXCLUDED.body_text,
+         section_label = EXCLUDED.section_label,
+         sort_order = EXCLUDED.sort_order
+       RETURNING *`,
+      [handoverId, stationId, meta.key, meta.label, String(body), meta.sort]
+    );
+    rows.push(r.rows[0]);
+  }
+  return rows;
+}
+
+async function getHandoverSections(handoverId) {
+  const r = await pool.query(
+    `SELECT * FROM cr_handover_sections WHERE handover_id=$1 ORDER BY sort_order, section_key`,
+    [handoverId]
+  );
+  return r.rows;
+}
+
+async function buildPrintableHandover(handoverId) {
+  const h = await pool.query(`SELECT * FROM cr_handovers WHERE id=$1`, [handoverId]);
+  if (!h.rowCount) return null;
+  const sections = await getHandoverSections(handoverId);
+  const station = await pool.query(`SELECT id, key, name FROM cr_stations WHERE id=$1`, [h.rows[0].station_id]);
+  return {
+    handover: h.rows[0],
+    station: station.rows[0] || null,
+    sections,
+    section_catalog: catalogSections(),
+    generated_at: nowIso(),
+  };
+}
+
+async function listImportantDates({ stationId = null, from = null, to = null } = {}) {
+  const params = [];
+  const where = [];
+  if (stationId) {
+    params.push(stationId);
+    where.push(`(station_id = $${params.length} OR station_id IS NULL)`);
+  }
+  if (from) {
+    params.push(from);
+    where.push(`event_date >= $${params.length}::date`);
+  }
+  if (to) {
+    params.push(to);
+    where.push(`event_date <= $${params.length}::date`);
+  }
+  const r = await pool.query(
+    `SELECT * FROM cr_important_dates
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY event_date ASC`,
+    params
+  );
+  return r.rows;
+}
+
+async function createImportantDate(input) {
+  const r = await pool.query(
+    `INSERT INTO cr_important_dates (station_id, title, event_date, ends_on, category, notes, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [
+      input.station_id || null,
+      input.title,
+      input.event_date,
+      input.ends_on || null,
+      input.category || 'operations',
+      input.notes || null,
+      input.created_by,
+    ]
+  );
+  return r.rows[0];
+}
+
+async function listCoverageRequests({ stationId, status = null } = {}) {
+  const params = [stationId];
+  const where = ['station_id = $1'];
+  if (status) {
+    params.push(status);
+    where.push(`status = $${params.length}`);
+  }
+  const r = await pool.query(
+    `SELECT * FROM cr_coverage_requests WHERE ${where.join(' AND ')} ORDER BY work_date DESC, created_at DESC`,
+    params
+  );
+  return r.rows;
+}
+
+async function createCoverageRequest(input) {
+  const r = await pool.query(
+    `INSERT INTO cr_coverage_requests (
+       station_id, work_date, shift_window, starts_at, ends_at, requested_by, reason
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [
+      input.station_id,
+      input.work_date,
+      input.shift_window || 'day',
+      input.starts_at || null,
+      input.ends_at || null,
+      input.requested_by,
+      input.reason,
+    ]
+  );
+  return r.rows[0];
+}
+
+async function reviewCoverageRequest(id, { status, covered_by_email = null, review_note = null, reviewed_by }) {
+  const r = await pool.query(
+    `UPDATE cr_coverage_requests SET
+       status = $2,
+       covered_by_email = COALESCE($3, covered_by_email),
+       review_note = COALESCE($4, review_note),
+       reviewed_by = $5,
+       reviewed_at = now(),
+       updated_at = now()
+     WHERE id = $1 RETURNING *`,
+    [id, status, covered_by_email, review_note, reviewed_by]
+  );
+  return r.rows[0] || null;
+}
+
+async function listRoster(stationId) {
+  const r = await pool.query(
+    `SELECT * FROM cr_station_roster WHERE station_id=$1 AND active=true ORDER BY roster_role, employee_email`,
+    [stationId]
+  );
+  return r.rows;
+}
+
+async function upsertRosterEntry(input) {
+  const r = await pool.query(
+    `INSERT INTO cr_station_roster (station_id, employee_email, roster_role, active, created_by)
+     VALUES ($1,$2,$3,true,$4)
+     ON CONFLICT (station_id, employee_email, roster_role) DO UPDATE SET
+       active = true,
+       updated_at = now()
+     RETURNING *`,
+    [
+      input.station_id,
+      String(input.employee_email).trim().toLowerCase(),
+      input.roster_role,
+      input.created_by,
+    ]
+  );
+  return r.rows[0];
+}
+
+async function setTaskAssignees(taskId, emails, assignedBy) {
+  return tx(async (c) => {
+    await c.query(`UPDATE cr_task_assignees SET active=false WHERE task_id=$1`, [taskId]);
+    const out = [];
+    for (const raw of emails || []) {
+      const email = String(raw || '').trim().toLowerCase();
+      if (!email) continue;
+      const r = await c.query(
+        `INSERT INTO cr_task_assignees (task_id, assignee_email, assigned_by, active)
+         VALUES ($1,$2,$3,true)
+         ON CONFLICT (task_id, assignee_email) DO UPDATE SET active=true, assigned_by=EXCLUDED.assigned_by, assigned_at=now()
+         RETURNING *`,
+        [taskId, email, assignedBy]
+      );
+      out.push(r.rows[0]);
+    }
+    if (out[0]) {
+      await c.query(`UPDATE cr_tasks SET assignee_email=$2, updated_at=now() WHERE id=$1`, [taskId, out[0].assignee_email]);
+    }
+    return out;
+  });
+}
+
+async function updateTaskProgress(taskId, { progress_pct, eta_at, status }, actorEmail) {
+  const pct = progress_pct == null ? null : Math.max(0, Math.min(100, Number(progress_pct)));
+  const r = await pool.query(
+    `UPDATE cr_tasks SET
+       progress_pct = COALESCE($2, progress_pct),
+       eta_at = COALESCE($3, eta_at),
+       status = COALESCE($4, status),
+       updated_at = now(),
+       completed_by = CASE WHEN $4 = 'Completed' THEN $5 ELSE completed_by END,
+       completed_at = CASE WHEN $4 = 'Completed' THEN now() ELSE completed_at END
+     WHERE id = $1 RETURNING *`,
+    [taskId, pct, eta_at || null, status || null, actorEmail]
+  );
+  return r.rows[0] || null;
+}
+
+async function outstandingAcknowledgements({ stationId = null, limit = 200 } = {}) {
+  const params = [];
+  const where = [`l.priority IN ('Attention','Urgent')`];
+  if (stationId) {
+    params.push(stationId);
+    where.push(`l.station_id = $${params.length}`);
+  }
+  params.push(Math.min(Math.max(Number(limit) || 200, 1), 500));
+  const r = await pool.query(
+    `SELECT l.id, l.station_id, l.shift_id, l.summary, l.priority, l.category, l.event_at, l.created_by,
+            l.customer_name, l.location_label
+     FROM cr_shift_logs l
+     WHERE ${where.join(' AND ')}
+       AND NOT EXISTS (
+         SELECT 1 FROM cr_acknowledgements a
+         WHERE a.target_type='shift_log' AND a.target_id=l.id
+       )
+     ORDER BY l.event_at DESC
+     LIMIT $${params.length}`,
+    params
+  );
+  return r.rows;
+}
+
+async function shiftLogPrintPayload({ stationId, shiftId = null, from = null, to = null }) {
+  const params = [stationId];
+  const where = ['station_id = $1'];
+  if (shiftId) {
+    params.push(shiftId);
+    where.push(`shift_id = $${params.length}`);
+  }
+  if (from) {
+    params.push(from);
+    where.push(`event_at >= $${params.length}::timestamptz`);
+  }
+  if (to) {
+    params.push(to);
+    where.push(`event_at <= $${params.length}::timestamptz`);
+  }
+  const logs = await pool.query(
+    `SELECT id, event_at, category, priority, summary, details, customer_name, location_label,
+            unit_id, created_by, maintainx_asset_label, maintainx_wo_label, follow_up, carryover
+     FROM cr_shift_logs WHERE ${where.join(' AND ')} ORDER BY event_at ASC`,
+    params
+  );
+  const station = await pool.query(`SELECT id, key, name FROM cr_stations WHERE id=$1`, [stationId]);
+  return {
+    station: station.rows[0] || null,
+    shift_id: shiftId,
+    generated_at: nowIso(),
+    logs: logs.rows,
+  };
+}
+
+async function createLogsBatch(rows, { createLog }) {
+  const created = [];
+  for (const row of rows || []) {
+    if (!row?.summary || !row?.station_id || !row?.shift_id) continue;
+    created.push(await createLog(row));
+  }
+  return created;
+}
+
+module.exports = {
+  HANDOVER_SECTION_CATALOG,
+  catalogSections,
+  listNotes,
+  createNote,
+  updateNote,
+  listActItems,
+  createActItem,
+  updateActItem,
+  saveHandoverSections,
+  getHandoverSections,
+  buildPrintableHandover,
+  listImportantDates,
+  createImportantDate,
+  listCoverageRequests,
+  createCoverageRequest,
+  reviewCoverageRequest,
+  listRoster,
+  upsertRosterEntry,
+  setTaskAssignees,
+  updateTaskProgress,
+  outstandingAcknowledgements,
+  shiftLogPrintPayload,
+  createLogsBatch,
+  generateId,
+  nowIso,
+};

@@ -1,0 +1,2840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shift Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#171B24;
+    --panel:#1F2430;
+    --panel-2:#272D3B;
+    --border:#38414F;
+    --text:#F3F4F6;
+    --muted:#9BA2B0;
+    --muted-2:#6C7382;
+    --amber:#E3A855;
+    --amber-dim:#4A3A22;
+    --green:#4FB6A6;
+    --green-dim:#1F3D3A;
+    --red:#DD6B63;
+    --red-dim:#4A2A28;
+    --blue:#6FA8DC;
+    --blue-dim:#233A4A;
+    --violet:#B48EF2;
+    --violet-dim:#332A4A;
+    --rose:#E0899F;
+    --rose-dim:#452530;
+    --teal:#7ED4D0;
+    --teal-dim:#233B3E;
+    --font-display:'Aptos','Aptos Display','Segoe UI','Inter',system-ui,sans-serif;
+    --font-mono:'JetBrains Mono',ui-monospace,'SF Mono',monospace;
+  }
+  [data-theme="light"]{
+    --bg:#E4E6E9;
+    --panel:#FFFFFF;
+    --panel-2:#EEF0F2;
+    --border:#D2D6DB;
+    --text:#1B1E24;
+    --muted:#5B6270;
+    --muted-2:#767E8B;
+    --amber:#B8791F;
+    --amber-dim:#FBEAD7;
+    --green:#147D6B;
+    --green-dim:#DCF3EC;
+    --red:#B23A34;
+    --red-dim:#FBE4E2;
+    --blue:#1D63A5;
+    --blue-dim:#E1EEF9;
+    --violet:#6B46B0;
+    --violet-dim:#ECE4FB;
+    --rose:#A34766;
+    --rose-dim:#F9E4EB;
+    --teal:#128077;
+    --teal-dim:#DEF3F1;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--font-display);}
+  body{min-height:100vh;}
+  ::selection{background:var(--amber-dim);}
+
+  .app{max-width:1560px;margin:0 auto;padding:20px 20px 80px;}
+
+  .header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding-bottom:16px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+  .brand{display:flex;flex-direction:column;gap:2px;}
+  .brand-eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;}
+  .brand-title{font-size:22px;font-weight:800;letter-spacing:-0.01em;}
+  .brand-sub{font-size:12.5px;color:var(--muted);}
+
+  .identity{display:flex;align-items:center;gap:8px;}
+  .identity select{
+    background:var(--panel-2);border:1px solid var(--border);color:var(--text);
+    font-family:var(--font-mono);font-size:12.5px;padding:8px 10px;border-radius:6px;cursor:pointer;max-width:170px;
+  }
+  .identity select:focus{outline:1px solid var(--amber);}
+  .icon-btn{
+    background:var(--panel-2);border:1px solid var(--border);color:var(--muted);
+    width:34px;height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:border-color .15s, color .15s;font-size:15px;flex-shrink:0;
+  }
+  .icon-btn:hover{color:var(--text);border-color:var(--muted-2);}
+
+  /* main tabs */
+  .main-tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;}
+  .main-tab{
+    font-family:var(--font-mono);font-size:12.5px;font-weight:600;padding:9px 16px;border-radius:6px;
+    background:var(--panel);border:1px solid var(--border);color:var(--muted);cursor:pointer;
+  }
+  .main-tab.active{background:var(--panel-2);color:var(--text);border-color:var(--amber);border-bottom:2px solid var(--amber);}
+  .main-tab[data-maintab="handover"].active{border-color:var(--violet);border-bottom-color:var(--violet);}
+  .main-tab[data-maintab="dashboard"].active{border-color:var(--teal);border-bottom-color:var(--teal);}
+  .main-tab[data-maintab="board"].active{border-color:var(--rose);border-bottom-color:var(--rose);}
+  .main-tab[data-maintab="tasks"].active{border-color:var(--blue);border-bottom-color:var(--blue);}
+  .main-tab[data-maintab="sops"].active{border-color:var(--green);border-bottom-color:var(--green);}
+  .main-tab[data-maintab="calendar"].active{border-color:var(--amber);border-bottom-color:var(--amber);}
+  .tab-content{display:none;}
+  .tab-content.active{display:block;}
+
+  /* layout: main column + pressing-points sidebar */
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px;align-items:start;}
+  .sidebar{position:sticky;top:20px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;}
+  .sidebar-head{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:8px;}
+  .sidebar-head .count{background:var(--panel-2);border:1px solid var(--border);border-radius:100px;padding:0 7px;font-size:10px;color:var(--muted);}
+  .pp-add{display:flex;gap:6px;margin-bottom:12px;}
+  .pp-add input{flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--font-display);font-size:12.5px;padding:8px 9px;border-radius:6px;}
+  .pp-add input:focus{outline:1px solid var(--amber);}
+  .pp-add button{font-family:var(--font-mono);font-size:11.5px;font-weight:600;padding:8px 12px;border-radius:6px;background:var(--amber);border:none;color:#fff;cursor:pointer;white-space:nowrap;}
+  .pp-list{display:flex;flex-direction:column;gap:10px;}
+  .pp-note{border-radius:6px;padding:10px 11px 8px;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.15);}
+  .pp-note:nth-child(3n+1){transform:rotate(-1.2deg);}
+  .pp-note:nth-child(3n+2){transform:rotate(0.8deg);}
+  .pp-note:nth-child(3n){transform:rotate(-0.4deg);}
+  .pp-text{font-size:12.5px;line-height:1.45;white-space:pre-wrap;margin-bottom:8px;font-weight:500;}
+  .pp-meta{display:flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:10px;opacity:.75;}
+  .pp-rm{margin-left:auto;cursor:pointer;font-weight:700;opacity:.6;}
+  .pp-rm:hover{opacity:1;}
+  .pp-empty{font-size:12px;color:var(--muted-2);text-align:center;padding:14px 0;}
+
+  /* working board */
+  .board-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start;}
+  @media (max-width:1400px){ .board-grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+  @media (max-width:1100px){ .board-grid{grid-template-columns:1fr;} .layout{grid-template-columns:1fr;} .sidebar{position:static;} }
+  .board-col{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;min-height:120px;}
+  .board-col-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
+  .board-col-title{font-weight:700;font-size:14px;}
+  .board-col-count{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:100px;padding:1px 8px;}
+  .board-add-btn{margin-left:auto;font-family:var(--font-mono);font-size:11px;font-weight:600;padding:5px 10px;border-radius:6px;border:1px dashed var(--border);background:transparent;color:var(--muted);cursor:pointer;}
+  .board-add-btn:hover{color:var(--text);border-color:var(--muted-2);}
+  .board-card{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;}
+  .board-card.resolved{opacity:.55;}
+  .board-card-title{font-size:13.5px;font-weight:700;margin:0 0 3px;}
+  .board-card-title.strike{text-decoration:line-through;}
+  .board-card-body{font-size:12.5px;line-height:1.5;color:#3A3F47;margin:0 0 8px;white-space:pre-wrap;}
+  [data-theme="light"] .board-card-body{color:#3A3F47;}
+  .board-card-meta{font-family:var(--font-mono);font-size:10px;color:var(--muted-2);margin-bottom:8px;}
+  .board-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .board-mini-dots{display:flex;gap:2px;}
+  .board-mini-dot{width:6px;height:6px;border-radius:1px;background:var(--panel-2);border:1px solid var(--border);}
+  .board-mini-dot.filled{background:var(--green);border-color:var(--green);}
+  .board-ack-btn{font-family:var(--font-mono);font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:100px;border:1px solid var(--green-dim);background:transparent;color:var(--green);cursor:pointer;}
+  .board-ack-btn.done{border-color:var(--border);color:var(--muted-2);cursor:default;}
+  .board-resolve-btn{font-family:var(--font-mono);font-size:10.5px;padding:3px 9px;border-radius:100px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;margin-left:auto;}
+  .board-resolve-btn:hover{color:var(--text);}
+  .board-show-resolved{font-family:var(--font-mono);font-size:10.5px;color:var(--muted-2);cursor:pointer;text-decoration:underline dotted;background:none;border:none;padding:0;margin-top:4px;}
+  .board-empty{font-size:12px;color:var(--muted-2);text-align:center;padding:16px 0;}
+  .board-card-tags{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;}
+  .board-unit-chip{font-family:var(--font-mono);font-size:10px;font-weight:600;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:1px 7px;}
+  .board-itemtype-chip{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.04em;font-weight:700;border-radius:100px;padding:1px 8px;}
+  .board-itemtype-chip.deviation{background:var(--red-dim);color:var(--red);}
+  .board-itemtype-chip.instruction{background:var(--blue-dim);color:var(--blue);}
+
+  .status-strip{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;}
+  .pill-btn{
+    font-family:var(--font-mono);font-size:12px;padding:7px 12px;border-radius:100px;
+    border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;
+    display:flex;align-items:center;gap:6px;white-space:nowrap;transition:.15s;
+  }
+  .pill-btn:hover{border-color:var(--muted-2);color:var(--text);}
+  .pill-btn.active{background:var(--panel-2);color:var(--text);border-color:var(--muted-2);}
+  .pill-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+  .badge{background:var(--red);color:#fff;font-size:10px;font-weight:700;border-radius:100px;padding:1px 6px;font-family:var(--font-mono);}
+  .strip-select{
+    background:var(--panel-2);border:1px solid var(--border);color:var(--text);
+    font-family:var(--font-mono);font-size:12px;padding:7px 10px;border-radius:100px;cursor:pointer;
+  }
+  .spacer{flex:1;}
+  .new-entry-btn{
+    font-family:var(--font-mono);font-size:12.5px;font-weight:600;padding:9px 16px;border-radius:6px;
+    background:var(--amber);color:#fff;border:none;cursor:pointer;letter-spacing:.02em;transition:filter .15s;
+  }
+  .new-entry-btn:hover{filter:brightness(1.08);}
+
+  .name-banner{
+    display:flex;align-items:center;gap:10px;background:var(--panel-2);border:1px solid var(--amber-dim);
+    border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;color:var(--muted);
+  }
+  .name-banner strong{color:var(--blue);}
+  .name-banner select{margin-left:auto;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--font-mono);font-size:12.5px;padding:6px 10px;border-radius:6px;}
+
+  .feed{display:flex;flex-direction:column;gap:10px;}
+  .entry{background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;display:flex;}
+  .entry-rail{width:4px;flex-shrink:0;}
+  .entry-body{flex:1;padding:14px 16px 12px;min-width:0;}
+  .entry-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;}
+  .cat-pill{font-family:var(--font-mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:100px;font-weight:600;white-space:nowrap;}
+  .priority-led{width:8px;height:8px;border-radius:50%;background:var(--muted-2);flex-shrink:0;}
+  .priority-led.urgent{background:var(--red);box-shadow:0 0 0 3px var(--red-dim);animation:pulse 2s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.5;}}
+  .unit-tag{font-family:var(--font-mono);font-size:11.5px;color:var(--text);font-weight:600;}
+  .customer-tag{font-family:var(--font-mono);font-size:11px;color:var(--muted);}
+  .shift-tag{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 6px;}
+  .station-badge{font-family:var(--font-mono);font-size:10px;color:var(--muted-2);border:1px solid var(--border);border-radius:4px;padding:1px 6px;}
+  .meta-right{margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--muted-2);text-align:right;white-space:nowrap;}
+  .entry-title{font-size:15px;font-weight:700;margin:0 0 4px;color:var(--text);}
+  .entry-desc{font-size:13.5px;line-height:1.5;color:#3A3F47;margin:0 0 8px;white-space:pre-wrap;}
+  .entry-time-line{font-family:var(--font-mono);font-size:11px;color:var(--muted);margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;}
+  .entry-time-line b{color:var(--text);font-weight:600;}
+
+  .entry.shiftchange{background:var(--teal-dim);}
+  .entry.shiftchange .entry-rail{background:var(--teal);}
+  .entry.shiftchange .entry-title{text-align:center;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal);}
+  .entry.shiftchange .entry-top{justify-content:center;}
+  .entry.shiftchange .entry-desc{text-align:center;}
+
+  .ack-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .dot-matrix{display:flex;gap:3px;flex-wrap:wrap;max-width:200px;}
+  .dm-dot{width:8px;height:8px;border-radius:2px;background:var(--panel-2);border:1px solid var(--border);}
+  .dm-dot.filled{background:var(--green);border-color:var(--green);}
+  .ack-count{font-family:var(--font-mono);font-size:11px;color:var(--muted);}
+  .ack-btn{
+    font-family:var(--font-mono);font-size:11.5px;font-weight:600;padding:5px 12px;border-radius:100px;
+    border:1px solid var(--green-dim);background:transparent;color:var(--green);cursor:pointer;margin-left:auto;transition:.15s;
+  }
+  .ack-btn:hover{background:var(--green-dim);}
+  .ack-btn.done{border-color:var(--border);color:var(--muted-2);cursor:default;background:transparent;}
+  .who-toggle{font-family:var(--font-mono);font-size:11px;color:var(--muted-2);cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;background:none;border:none;padding:0;}
+  .who-list{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:11.5px;color:var(--muted);display:none;font-family:var(--font-mono);}
+  .who-list.open{display:block;}
+  .who-list span{display:inline-block;margin:1px 8px 1px 0;}
+
+  .empty-state{text-align:center;padding:60px 20px;color:var(--muted);}
+  .empty-state .big{font-size:15px;color:var(--text);font-weight:600;margin-bottom:6px;}
+  .empty-state .small{font-size:13px;}
+
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow-y:auto;}
+  .overlay.open{display:flex;}
+  .modal{background:var(--panel);border:1px solid var(--border);border-radius:10px;width:100%;max-width:560px;padding:22px;}
+  .modal.wide{max-width:760px;}
+  .modal h2{font-size:16px;margin:0 0 16px;font-weight:700;}
+  .field{margin-bottom:14px;}
+  .field-row{display:flex;gap:12px;}
+  .field-row .field{flex:1;}
+  .field label{display:block;font-family:var(--font-mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;}
+  .field select, .field input, .field textarea{
+    width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);
+    font-family:var(--font-display);font-size:13.5px;padding:9px 10px;border-radius:6px;
+  }
+  .field textarea{min-height:70px;resize:vertical;font-family:var(--font-display);line-height:1.5;}
+  .field select:focus, .field input:focus, .field textarea:focus{outline:1px solid var(--amber);}
+  .seg{display:flex;gap:6px;flex-wrap:wrap;}
+  .seg button{
+    flex:1;min-width:80px;font-family:var(--font-mono);font-size:11px;padding:8px 6px;border-radius:6px;
+    border:1px solid var(--border);background:var(--bg);color:var(--muted);cursor:pointer;
+  }
+  .seg button.active{border-color:var(--blue);color:var(--text);background:var(--blue-dim);}
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;}
+  .btn-ghost{font-family:var(--font-mono);font-size:12.5px;padding:9px 14px;border-radius:6px;background:transparent;border:1px solid var(--border);color:var(--muted);cursor:pointer;}
+  .btn-ghost:hover{color:var(--text);}
+  .btn-primary{font-family:var(--font-mono);font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:6px;background:var(--amber);border:none;color:#fff;cursor:pointer;}
+  .btn-primary:disabled{opacity:.4;cursor:not-allowed;}
+  .downtime-preview{font-family:var(--font-mono);font-size:11.5px;color:var(--muted);margin-top:-6px;margin-bottom:12px;}
+
+  /* quick entry row (spreadsheet-style) */
+  .qe-wrap{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px 12px;margin-bottom:14px;overflow-x:auto;}
+  .qe-row{display:grid;grid-template-columns:120px 74px 130px 150px 148px 76px 84px 1fr 74px 46px 60px;gap:6px;align-items:center;}
+  .qe-row + .qe-row{margin-top:6px;}
+  .qe-labels span{font-family:var(--font-mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding-left:2px;}
+  .qe-row input, .qe-row select{
+    width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);
+    font-family:var(--font-mono);font-size:12px;padding:7px 8px;border-radius:5px;min-width:0;
+  }
+  .qe-row input:focus, .qe-row select:focus{outline:1px solid var(--amber);}
+  .qe-add-btn{background:var(--amber);border:none;color:#fff;border-radius:5px;font-family:var(--font-mono);font-size:12px;font-weight:600;cursor:pointer;padding:7px 0;}
+  .qe-add-btn:hover{filter:brightness(1.08);}
+  .qe-cell{display:flex;flex-direction:column;min-width:0;}
+
+  .roster-list{display:flex;flex-direction:column;gap:6px;max-height:160px;overflow-y:auto;margin-bottom:8px;}
+  .roster-item{display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bg);padding:6px 8px;border-radius:6px;border:1px solid var(--border);}
+  .roster-item .rm{margin-left:auto;color:var(--muted-2);cursor:pointer;font-size:12px;}
+  .roster-item .rm:hover{color:var(--red);}
+  .add-row{display:flex;gap:6px;}
+  .add-row input{flex:1;}
+  .add-row button{font-family:var(--font-mono);font-size:12px;padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;}
+  .cat-color-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .section-label{font-family:var(--font-mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 8px;display:flex;align-items:center;gap:8px;}
+  .section-label:first-child{margin-top:0;}
+
+  .footer-note{text-align:center;font-family:var(--font-mono);font-size:10.5px;color:var(--muted-2);margin-top:24px;}
+
+  /* dynamic rows (work orders / units table) */
+  .dyn-table{width:100%;border-collapse:collapse;margin-bottom:8px;}
+  .dyn-table th{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);}
+  .dyn-table td{padding:4px 6px;vertical-align:middle;}
+  .dyn-table input[type=text]{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);font-size:12.5px;padding:6px 8px;border-radius:5px;}
+  .dyn-table input[type=checkbox]{width:16px;height:16px;}
+  .dyn-rm{color:var(--muted-2);cursor:pointer;font-family:var(--font-mono);font-size:12px;}
+  .dyn-rm:hover{color:var(--red);}
+  .add-dyn-row{font-family:var(--font-mono);font-size:11.5px;padding:6px 10px;border-radius:6px;border:1px dashed var(--border);background:transparent;color:var(--muted);cursor:pointer;margin-bottom:14px;}
+  .add-dyn-row:hover{color:var(--text);border-color:var(--muted-2);}
+  .urgent-check{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--red);margin:-6px 0 12px;}
+
+  /* handover cards */
+  .ho-card{background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  .ho-head{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;flex-wrap:wrap;}
+  .ho-station-chip{font-family:var(--font-mono);font-size:11px;font-weight:700;padding:3px 10px;border-radius:100px;}
+  .ho-title{font-weight:700;font-size:14px;}
+  .ho-sub{font-family:var(--font-mono);font-size:11px;color:var(--muted);}
+  .ho-body{display:none;padding:0 16px 16px;border-top:1px solid var(--border);}
+  .ho-body.open{display:block;}
+  .ho-section{margin-top:14px;}
+  .ho-section-title{font-family:var(--font-mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:5px;}
+  .ho-text{font-size:13px;line-height:1.55;color:#3A3F47;white-space:pre-wrap;}
+  .ho-text.urgent{color:var(--red);font-weight:600;}
+  .ho-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:6px;}
+  .ho-status-item{background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:8px 10px;}
+  .ho-status-item .l{font-family:var(--font-mono);font-size:9.5px;text-transform:uppercase;color:var(--muted);letter-spacing:.05em;}
+  .ho-status-item .v{font-size:12.5px;color:var(--text);margin-top:2px;}
+  .ho-units-table{width:100%;border-collapse:collapse;margin-top:6px;font-size:12px;}
+  .ho-units-table th{font-family:var(--font-mono);font-size:9.5px;text-transform:uppercase;color:var(--muted);text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);}
+  .ho-units-table td{padding:5px 8px;border-bottom:1px solid var(--border);color:#3A3F47;}
+  .ho-check-yes{color:var(--green);font-weight:700;}
+  .ho-actions{display:flex;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap;}
+  .ho-sign{font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:14px;}
+
+  /* dashboard */
+  .dash-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;}
+  .dash-stat{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;text-align:center;}
+  .dash-stat .n{font-family:var(--font-mono);font-size:24px;font-weight:700;display:block;color:var(--text);}
+  .dash-stat .n.warn{color:var(--red);}
+  .dash-stat .l{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-top:4px;}
+
+  .dash-row{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin-bottom:8px;overflow:hidden;}
+  .dash-row-head{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;flex-wrap:wrap;}
+  .dash-name{font-weight:700;font-size:14px;min-width:140px;}
+  .dash-group{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 7px;}
+  .dash-counts{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;}
+  .dash-count-chip{font-family:var(--font-mono);font-size:11px;padding:3px 9px;border-radius:100px;background:var(--panel-2);color:var(--muted);border:1px solid var(--border);}
+  .dash-count-chip.has{color:var(--red);border-color:var(--red-dim);background:var(--red-dim);}
+  .dash-count-chip.clear{color:var(--green);}
+  .dash-row-body{display:none;padding:0 14px 14px;border-top:1px solid var(--border);}
+  .dash-row-body.open{display:block;}
+  .dash-item{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:12.5px;}
+  .dash-item:last-child{border-bottom:none;}
+  .dash-item-cat{font-family:var(--font-mono);font-size:9.5px;text-transform:uppercase;padding:1px 7px;border-radius:100px;font-weight:600;flex-shrink:0;}
+  .dash-item-title{flex:1;color:var(--text);}
+  .dash-item-age{font-family:var(--font-mono);font-size:10.5px;color:var(--muted-2);flex-shrink:0;white-space:nowrap;}
+  .dash-subhead{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 0 4px;}
+
+  /* task cards */
+  .task-card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:10px;}
+  .task-card.overdue{border-color:var(--red-dim);}
+  .task-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;}
+  .task-priority{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;font-weight:700;padding:2px 8px;border-radius:100px;}
+  .task-priority.low{background:var(--panel-2);color:var(--muted);}
+  .task-priority.normal{background:var(--blue-dim);color:var(--blue);}
+  .task-priority.high{background:var(--amber-dim);color:var(--amber);}
+  .task-priority.urgent{background:var(--red-dim);color:var(--red);}
+  .task-title{font-size:14.5px;font-weight:700;margin:0 0 3px;}
+  .task-desc{font-size:12.5px;line-height:1.5;color:#3A3F47;margin:0 0 8px;white-space:pre-wrap;}
+  [data-theme="light"] .task-desc{color:#3A3F47;}
+  .task-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);margin-bottom:8px;display:flex;gap:12px;flex-wrap:wrap;}
+  .task-meta b{color:var(--text);}
+  .task-meta .overdue-tag{color:var(--red);font-weight:700;}
+  .task-progress-row{display:flex;align-items:center;gap:10px;}
+  .task-progress-bar{flex:1;height:8px;background:var(--panel-2);border-radius:100px;overflow:hidden;border:1px solid var(--border);}
+  .task-progress-fill{height:100%;background:var(--green);}
+  .task-progress-pct{font-family:var(--font-mono);font-size:11px;color:var(--muted);min-width:34px;text-align:right;}
+  .task-progress-select{background:var(--panel-2);border:1px solid var(--border);color:var(--text);font-family:var(--font-mono);font-size:11px;padding:4px 6px;border-radius:5px;}
+  .assignee-check-row{display:flex;align-items:center;gap:8px;font-size:13px;}
+  .assignee-check-row input{width:16px;height:16px;flex-shrink:0;}
+  .assignee-group-label{font-family:var(--font-mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 0 4px;}
+  .assignee-group-label:first-child{margin-top:0;}
+
+  /* SOP cards */
+  .sop-card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:10px;}
+  .sop-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;}
+  .sop-cat-pill{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;font-weight:700;padding:2px 8px;border-radius:100px;background:var(--green-dim);color:var(--green);}
+  .sop-title{font-size:14.5px;font-weight:700;margin:0 0 4px;}
+  .sop-body{font-size:12.5px;line-height:1.55;color:#3A3F47;white-space:pre-wrap;display:none;margin-bottom:8px;}
+  [data-theme="light"] .sop-body{color:#3A3F47;}
+  .sop-body.open{display:block;}
+  .sop-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--muted-2);}
+  .sop-link{font-family:var(--font-mono);font-size:11px;color:var(--blue);text-decoration:underline;}
+
+  /* calendar */
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;}
+  .cal-dow{font-family:var(--font-mono);font-size:10px;text-transform:uppercase;color:var(--muted);text-align:center;padding-bottom:4px;}
+  .cal-day{background:var(--panel);border:1px solid var(--border);border-radius:8px;min-height:96px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:3px;}
+  .cal-day:hover{border-color:var(--muted-2);}
+  .cal-day.other-month{opacity:.35;}
+  .cal-day.today{border-color:var(--amber);}
+  .cal-day-num{font-family:var(--font-mono);font-size:11px;color:var(--muted);}
+  .cal-chip{font-family:var(--font-mono);font-size:9px;padding:1px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .cal-chip.person{background:var(--blue-dim);color:var(--blue);}
+  .cal-chip.important{background:var(--amber-dim);color:var(--amber);font-weight:700;}
+  .cal-chip.coverage{background:var(--red-dim);color:var(--red);}
+  .cal-more{font-family:var(--font-mono);font-size:9px;color:var(--muted-2);}
+
+  /* print report (shared for log + handover) */
+  #printReport{display:none;}
+  .pr-page{background:#fff;color:#111;font-family:Georgia,'Times New Roman',serif;padding:0;}
+  .pr-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #111;padding-bottom:14px;margin-bottom:18px;}
+  .pr-title{font-size:22px;font-weight:700;margin:0 0 4px;font-family:Georgia,serif;}
+  .pr-sub{font-family:'Courier New',monospace;font-size:11.5px;color:#444;}
+  .pr-meta{text-align:right;font-family:'Courier New',monospace;font-size:11px;color:#444;}
+  .pr-stats{display:flex;gap:0;margin:18px 0;border:1px solid #ccc;}
+  .pr-stat{flex:1;text-align:center;padding:10px 6px;border-right:1px solid #ccc;}
+  .pr-stat:last-child{border-right:none;}
+  .pr-stat .n{font-size:20px;font-weight:700;font-family:'Courier New',monospace;display:block;}
+  .pr-stat .l{font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:#555;}
+  .pr-section-title{font-family:'Courier New',monospace;font-size:12px;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid #111;padding-bottom:4px;margin:24px 0 10px;font-weight:700;}
+  .pr-entry{border-bottom:1px solid #ddd;padding:9px 0;break-inside:avoid;}
+  .pr-entry.pr-shiftchange{background:#f2f2f2;text-align:center;font-weight:700;font-family:'Courier New',monospace;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:6px 0;}
+  .pr-entry-top{display:flex;gap:6px;align-items:baseline;font-family:'Courier New',monospace;font-size:10px;color:#555;margin-bottom:3px;flex-wrap:wrap;}
+  .pr-cat{font-weight:700;text-transform:uppercase;letter-spacing:.04em;}
+  .pr-urgent{color:#B3261E;font-weight:700;}
+  .pr-entry-title{font-size:13.5px;font-weight:700;margin:2px 0 3px;}
+  .pr-entry-desc{font-size:12px;line-height:1.5;color:#222;margin:0 0 4px;white-space:pre-wrap;}
+  .pr-ack-line{font-family:'Courier New',monospace;font-size:9.5px;color:#555;}
+  .pr-ack-line b{color:#111;}
+  .pr-empty{font-size:12px;color:#666;font-style:italic;padding:8px 0;}
+  .pr-footer{margin-top:28px;padding-top:10px;border-top:1px solid #ccc;font-family:'Courier New',monospace;font-size:9.5px;color:#888;display:flex;justify-content:space-between;}
+  .pr-ho-section{margin:14px 0;}
+  .pr-ho-label{font-family:'Courier New',monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;background:#eee;padding:4px 8px;}
+  .pr-ho-text{font-size:12.5px;line-height:1.5;padding:6px 8px;white-space:pre-wrap;}
+  .pr-ho-text.urgent{color:#B3261E;font-weight:700;}
+  .pr-ho-table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:4px;}
+  .pr-ho-table th, .pr-ho-table td{border:1px solid #999;padding:4px 6px;text-align:left;}
+  .pr-sign{display:flex;justify-content:space-between;margin-top:30px;}
+  .pr-sign div{width:45%;border-top:1px solid #111;padding-top:6px;font-family:'Courier New',monospace;font-size:11px;text-align:center;}
+
+  @media print{
+    body{background:#fff;}
+    .app, .overlay{display:none !important;}
+    #printReport{display:block !important;}
+  }
+
+  @media (max-width:520px){
+    .header{flex-direction:column;}
+    .meta-right{margin-left:0;width:100%;text-align:left;order:99;}
+    .field-row{flex-direction:column;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <div class="brand">
+      <div class="brand-eyebrow">Control Room</div>
+      <div class="brand-title">Shift Log</div>
+      <div class="brand-sub">Handover notes, learnings &amp; acknowledgments</div>
+    </div>
+    <div class="identity">
+      <select id="identitySelect"></select>
+      <div class="icon-btn" id="themeToggleBtn" title="Toggle light/dark theme">◐</div>
+      <div class="icon-btn" id="reportBtn" title="Printable log report">🖶</div>
+      <div class="icon-btn" id="settingsBtn" title="Roster, stations &amp; categories">⚙</div>
+      <div class="icon-btn" id="refreshBtn" title="Refresh">⟳</div>
+    </div>
+  </div>
+
+  <div id="nameBanner" class="name-banner" style="display:none;">
+    You haven't set who you are — <strong>pick your name</strong> to acknowledge entries.
+    <select id="bannerIdentitySelect"></select>
+  </div>
+
+  <div class="main-tabs">
+    <button class="main-tab active" data-maintab="log">Shift Log</button>
+    <button class="main-tab" data-maintab="board">Working Board</button>
+    <button class="main-tab" data-maintab="handover">Station Handovers</button>
+    <button class="main-tab" data-maintab="tasks">Operator Tasks</button>
+    <button class="main-tab" data-maintab="sops">SOPs</button>
+    <button class="main-tab" data-maintab="calendar">Ops Calendar</button>
+    <button class="main-tab" data-maintab="dashboard">Supervisor Dashboard</button>
+  </div>
+
+  <div class="layout">
+  <div class="main-col">
+
+  <!-- ===================== LOG TAB ===================== -->
+  <div class="tab-content active" id="logTab">
+    <div class="status-strip" id="categoryFilters"></div>
+
+    <div class="status-strip">
+      <button class="pill-btn active" data-shiftf="">All shifts</button>
+      <button class="pill-btn" data-shiftf="Day">☀ Day</button>
+      <button class="pill-btn" data-shiftf="Night">☾ Night</button>
+      <select class="strip-select" id="customerFilter"><option value="">All customers</option></select>
+      <select class="strip-select" id="locationFilter"><option value="">All locations</option></select>
+    </div>
+
+    <div class="status-strip">
+      <button class="pill-btn active" data-view="all">All entries</button>
+      <button class="pill-btn" data-view="unread">Needs my review <span class="badge" id="unreadBadge" style="display:none;">0</span></button>
+    </div>
+
+    <div class="qe-wrap">
+      <div class="qe-row qe-labels">
+        <span>Date</span><span>Start</span><span>Customer</span><span>Unit</span><span>Category</span><span>Shift</span><span>Priority</span><span>Summary</span><span>End</span><span>Ack?</span><span></span>
+      </div>
+      <div class="qe-row">
+        <input id="qeDate" type="date">
+        <input id="qeStart" type="time">
+        <div class="qe-cell">
+          <select id="qeCustomer"></select>
+          <input id="qeCustomerOther" type="text" placeholder="Customer name" style="display:none;margin-top:4px;">
+        </div>
+        <div class="qe-cell">
+          <select id="qeUnit"></select>
+          <input id="qeUnitOther" type="text" placeholder="Unit name" style="display:none;margin-top:4px;">
+        </div>
+        <select id="qeCategory"></select>
+        <select id="qeShift"><option value="Day">Day</option><option value="Night">Night</option></select>
+        <select id="qePriority"><option value="normal">Normal</option><option value="urgent">Urgent</option></select>
+        <input id="qeSummary" type="text" placeholder="What happened...">
+        <input id="qeEnd" type="time">
+        <input id="qeRequireAck" type="checkbox" checked style="width:16px;height:16px;justify-self:center;">
+        <button class="qe-add-btn" id="qeAddBtn">Add</button>
+      </div>
+
+    </div>
+
+    <div class="feed" id="feed"></div>
+  </div>
+
+  <!-- ===================== WORKING BOARD TAB ===================== -->
+  <div class="tab-content" id="boardTab">
+    <div class="board-grid">
+      <div class="board-col" data-board="nonroutine">
+        <div class="board-col-head">
+          <span class="board-col-title">Non-Routine</span>
+          <span class="board-col-count" id="count-nonroutine">0</span>
+          <button class="board-add-btn" data-board-add="nonroutine">+ Add</button>
+        </div>
+        <div class="board-list" id="list-nonroutine"></div>
+      </div>
+      <div class="board-col" data-board="lessons">
+        <div class="board-col-head">
+          <span class="board-col-title">Lessons Learned</span>
+          <span class="board-col-count" id="count-lessons">0</span>
+          <button class="board-add-btn" data-board-add="lessons">+ Add</button>
+        </div>
+        <div class="board-list" id="list-lessons"></div>
+      </div>
+      <div class="board-col" data-board="known">
+        <div class="board-col-head">
+          <span class="board-col-title">Known Issues</span>
+          <span class="board-col-count" id="count-known">0</span>
+          <button class="board-add-btn" data-board-add="known">+ Add</button>
+        </div>
+        <div class="board-list" id="list-known"></div>
+      </div>
+      <div class="board-col" data-board="moc">
+        <div class="board-col-head">
+          <span class="board-col-title">MOC</span>
+          <span class="board-col-count" id="count-moc">0</span>
+          <button class="board-add-btn" data-board-add="moc">+ Add</button>
+        </div>
+        <div class="board-list" id="list-moc"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== HANDOVER TAB ===================== -->
+  <div class="tab-content" id="handoverTab">
+    <div class="status-strip" id="stationFilters"></div>
+    <div class="status-strip">
+      <button class="pill-btn active" data-hoview="all">All handovers</button>
+      <button class="pill-btn" data-hoview="unread">Needs my review <span class="badge" id="hoUnreadBadge" style="display:none;">0</span></button>
+      <div class="spacer"></div>
+      <button class="new-entry-btn" id="newHandoverBtn">+ New Handover</button>
+    </div>
+    <div class="feed" id="handoverFeed"></div>
+  </div>
+
+  <!-- ===================== OPERATOR TASKS TAB ===================== -->
+  <div class="tab-content" id="tasksTab">
+    <div class="status-strip">
+      <button class="pill-btn active" data-taskview="all">All tasks</button>
+      <button class="pill-btn" data-taskview="mine">Assigned to me</button>
+      <button class="pill-btn" data-taskview="created">Created by me</button>
+      <button class="pill-btn" data-taskview="overdue">Overdue</button>
+      <div class="spacer"></div>
+      <button class="new-entry-btn" id="newTaskBtn">+ New Task</button>
+    </div>
+    <div class="feed" id="taskFeed"></div>
+  </div>
+
+  <!-- ===================== SOPs TAB ===================== -->
+  <div class="tab-content" id="sopsTab">
+    <div class="status-strip" id="sopCategoryFilters"></div>
+    <div class="status-strip">
+      <input id="sopSearch" type="text" placeholder="Search procedures..." style="flex:1;max-width:300px;background:var(--panel);border:1px solid var(--border);color:var(--text);font-family:var(--font-mono);font-size:12.5px;padding:8px 10px;border-radius:6px;">
+      <div class="spacer"></div>
+      <button class="new-entry-btn" id="newSopBtn">+ Add SOP</button>
+    </div>
+    <div class="feed" id="sopFeed"></div>
+  </div>
+
+  <!-- ===================== OPS CALENDAR TAB ===================== -->
+  <div class="tab-content" id="calendarTab">
+    <div class="status-strip">
+      <button class="icon-btn" id="calPrevBtn" title="Previous month">‹</button>
+      <span id="calMonthLabel" style="font-family:var(--font-mono);font-weight:700;font-size:14px;min-width:150px;text-align:center;"></span>
+      <button class="icon-btn" id="calNextBtn" title="Next month">›</button>
+      <button class="pill-btn" id="calTodayBtn">Today</button>
+      <div class="spacer"></div>
+      <button class="new-entry-btn" id="calCoverageBtn">+ Request coverage</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="section-label" style="margin-top:20px;">Open coverage requests</div>
+    <div class="feed" id="coverageFeed"></div>
+  </div>
+
+  <!-- ===================== DASHBOARD TAB ===================== -->
+  <div class="tab-content" id="dashboardTab">
+    <div class="dash-stats" id="dashStats"></div>
+
+    <div class="status-strip" id="dashGroupFilters"></div>
+    <div class="status-strip">
+      <span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);">Sorted by most outstanding first</span>
+      <div class="spacer"></div>
+      <button class="btn-ghost" id="printDashboardBtn">🖶 Print outstanding-items report</button>
+    </div>
+
+    <div id="dashTable"></div>
+  </div>
+
+  <div class="footer-note" id="lastSync">—</div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-head">Pressing points <span class="count" id="ppCount">0</span></div>
+    <div class="pp-add">
+      <input id="ppInput" type="text" placeholder="Pin a quick note...">
+      <button id="ppAddBtn">Pin</button>
+    </div>
+    <div class="pp-list" id="ppList"></div>
+  </div>
+  </div>
+
+</div>
+
+<!-- New board item modal -->
+<div class="overlay" id="boardOverlay">
+  <div class="modal">
+    <h2>New board item</h2>
+    <div class="field">
+      <label>Board</label>
+      <div class="seg" id="boardTypeSeg">
+        <button data-board-type="nonroutine">Non-Routine</button>
+        <button data-board-type="lessons">Lessons Learned</button>
+        <button data-board-type="known">Known Issues</button>
+        <button data-board-type="moc">MOC</button>
+      </div>
+    </div>
+    <div id="nonRoutineExtraFields" style="display:none;">
+      <div class="field-row">
+        <div class="field">
+          <label>Type</label>
+          <div class="seg" id="itemTypeSeg">
+            <button data-item-type="deviation" class="active">Deviation</button>
+            <button data-item-type="instruction">Instruction</button>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Units affected</label>
+        <input id="boardItemUnits" type="text" list="unitList" placeholder="Type a unit and press comma to tag, e.g. Ringo, Talco">
+      </div>
+    </div>
+    <div class="field">
+      <label>Title</label>
+      <input id="boardItemTitle" type="text" placeholder="Short summary">
+    </div>
+    <div class="field">
+      <label>Details</label>
+      <textarea id="boardItemBody" placeholder="What's going on, what to watch for, what was learned..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelBoardItem">Cancel</button>
+      <button class="btn-primary" id="submitBoardItem">Add to board</button>
+    </div>
+  </div>
+</div>
+
+<!-- New handover modal -->
+<div class="overlay" id="handoverOverlay">
+  <div class="modal wide">
+    <h2>New station handover</h2>
+
+    <div class="field-row">
+      <div class="field">
+        <label>Station</label>
+        <select id="hoStation"></select>
+      </div>
+      <div class="field">
+        <label>Date</label>
+        <input id="hoDate" type="date">
+      </div>
+      <div class="field">
+        <label>Shift</label>
+        <div class="seg" id="hoShiftSeg">
+          <button data-shift="Day" class="active">Day</button>
+          <button data-shift="Night">Night</button>
+        </div>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Departing operator</label>
+        <input id="hoDeparting" type="text" readonly style="opacity:.7;">
+      </div>
+      <div class="field">
+        <label>Incoming operator</label>
+        <select id="hoIncoming"></select>
+      </div>
+    </div>
+
+    <div class="section-label">Active non-routine items (auto-included)</div>
+    <div id="hoNonRoutinePreview" style="margin-bottom:14px;"></div>
+
+    <div class="section-label">General notes</div>
+    <div class="field"><textarea id="hoGeneralNotes" placeholder="Unit: note (one per line)&#10;e.g. Queen Robyn: Adjust levels to increase circulation..."></textarea></div>
+
+    <div class="section-label">Long term action items</div>
+    <div class="field"><textarea id="hoLongTerm" placeholder="Ongoing items spanning multiple shifts..."></textarea></div>
+
+    <div class="section-label">Short term action items</div>
+    <div class="field"><textarea id="hoShortTerm" placeholder="Needs attention this shift or next..."></textarea></div>
+    <label class="urgent-check"><input type="checkbox" id="hoShortTermUrgent"> Flag as urgent (highlights in red)</label>
+
+    <div class="section-label">Work orders</div>
+    <table class="dyn-table" id="hoWorkOrdersTable">
+      <tr><th style="width:30%">WO #</th><th>Description</th><th style="width:24px;"></th></tr>
+    </table>
+    <button type="button" class="add-dyn-row" id="addWorkOrderRow">+ Add work order</button>
+
+    <div class="section-label">Status</div>
+    <div class="field-row">
+      <div class="field"><label>Mechanical / OOS</label><input id="hoMechanical" type="text" placeholder="e.g. BK: C3520, Tat-1: P-3200"></div>
+      <div class="field"><label>Sub valves / bypasses</label><input id="hoSubValves" type="text" placeholder="e.g. Billiken, Tatanka 2"></div>
+    </div>
+    <div class="field-row">
+      <div class="field"><label>Buckets OOS</label><input id="hoBuckets" type="text" placeholder="e.g. Mk-4, 17 North"></div>
+      <div class="field"><label>Flash vessel</label><input id="hoFlash" type="text" placeholder="e.g. QR"></div>
+    </div>
+    <div class="field"><label>Safety / spills</label><input id="hoSafety" type="text" placeholder="e.g. PF"></div>
+
+    <div class="section-label">Units</div>
+    <table class="dyn-table" id="hoUnitsTable">
+      <tr><th style="width:26%">Unit</th><th style="width:14%">Fluffed</th><th style="width:14%">Oberlin</th><th style="width:20%">Bypasses</th><th>Notes</th><th style="width:24px;"></th></tr>
+    </table>
+    <button type="button" class="add-dyn-row" id="addUnitRow">+ Add unit</button>
+
+    <div class="section-label">Important notes</div>
+    <div class="field"><textarea id="hoImportant" placeholder="Anything the incoming crew must not miss..."></textarea></div>
+
+    <div class="field-row">
+      <div class="field"><label>Upcoming</label><textarea id="hoUpcoming" placeholder="Planned work, visits, changes..."></textarea></div>
+      <div class="field"><label>MOC's</label><textarea id="hoMocs" placeholder="Management of change items..."></textarea></div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelHandover">Cancel</button>
+      <button class="btn-primary" id="submitHandover">Post handover</button>
+    </div>
+  </div>
+</div>
+
+<!-- New task modal -->
+<div class="overlay" id="taskOverlay">
+  <div class="modal">
+    <h2>New task</h2>
+    <div class="field">
+      <label>Assign to</label>
+      <div class="roster-list" id="taskAssigneeList" style="max-height:180px;"></div>
+    </div>
+    <div class="field">
+      <label>Title</label>
+      <input id="taskTitle" type="text" placeholder="What needs to get done">
+    </div>
+    <div class="field">
+      <label>Description</label>
+      <textarea id="taskDescription" placeholder="Any detail the assignee needs..."></textarea>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Priority</label>
+        <select id="taskPriority">
+          <option value="low">Low</option>
+          <option value="normal" selected>Normal</option>
+          <option value="high">High</option>
+          <option value="urgent">Urgent</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>ETA</label>
+        <input id="taskEta" type="date">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelTask">Cancel</button>
+      <button class="btn-primary" id="submitTask">Assign task</button>
+    </div>
+  </div>
+</div>
+
+<!-- New SOP modal -->
+<div class="overlay" id="sopOverlay">
+  <div class="modal">
+    <h2>Add SOP</h2>
+    <div class="field-row">
+      <div class="field">
+        <label>Title</label>
+        <input id="sopTitle" type="text" placeholder="e.g. Cold weather startup">
+      </div>
+      <div class="field">
+        <label>Category</label>
+        <select id="sopCategory"></select>
+      </div>
+    </div>
+    <div class="field">
+      <label>Procedure</label>
+      <textarea id="sopBody" placeholder="Write the steps or paste the procedure text..." style="min-height:160px;"></textarea>
+    </div>
+    <div class="field">
+      <label>Link to full document (optional)</label>
+      <input id="sopLink" type="text" placeholder="https://... (SharePoint, Drive, etc.)">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelSop">Cancel</button>
+      <button class="btn-primary" id="submitSop">Save SOP</button>
+    </div>
+  </div>
+</div>
+
+<!-- Day detail modal (calendar) -->
+<div class="overlay" id="dayOverlay">
+  <div class="modal">
+    <h2 id="dayModalTitle">Day</h2>
+
+    <div class="section-label">On schedule</div>
+    <div class="roster-list" id="dayScheduleList"></div>
+    <div class="add-row">
+      <select id="dayScheduleOperator" style="flex:1;"></select>
+      <select id="dayScheduleShift" style="width:90px;"><option value="Day">Day</option><option value="Night">Night</option></select>
+      <button id="dayScheduleAddBtn">Add</button>
+    </div>
+
+    <div class="section-label">Important dates</div>
+    <div class="roster-list" id="dayImportantList"></div>
+    <div class="add-row">
+      <input id="dayImportantInput" type="text" placeholder="e.g. Planned turnaround, audit...">
+      <button id="dayImportantAddBtn">Add</button>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-primary" id="closeDayModal">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Coverage request modal -->
+<div class="overlay" id="coverageOverlay">
+  <div class="modal">
+    <h2>Request coverage</h2>
+    <div class="field-row">
+      <div class="field">
+        <label>Date</label>
+        <input id="covDate" type="date">
+      </div>
+      <div class="field">
+        <label>Shift</label>
+        <select id="covShift"><option value="Day">Day</option><option value="Night">Night</option><option value="Both">Both</option></select>
+      </div>
+    </div>
+    <div class="field">
+      <label>Reason (optional)</label>
+      <input id="covReason" type="text" placeholder="e.g. Time off request">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelCoverage">Cancel</button>
+      <button class="btn-primary" id="submitCoverage">Submit request</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div class="overlay" id="settingsOverlay">
+  <div class="modal">
+    <h2>Roster, stations &amp; categories</h2>
+    <div id="stationRosterWrap"></div>
+
+    <div class="section-label">Supervisors</div>
+    <div class="roster-list" id="supervisorList"></div>
+    <div class="add-row">
+      <input id="newSupervisorInput" type="text" placeholder="Add supervisor name">
+      <button id="addSupervisorBtn">Add</button>
+    </div>
+
+    <div class="section-label">Entry categories</div>
+    <div class="roster-list" id="categoryList"></div>
+    <div class="add-row">
+      <input id="newCategoryInput" type="text" placeholder="Add category">
+      <button id="addCategoryBtn">Add</button>
+    </div>
+
+    <div class="section-label">SOP categories</div>
+    <div class="roster-list" id="sopCategoryList"></div>
+    <div class="add-row">
+      <input id="newSopCategoryInput" type="text" placeholder="Add SOP category">
+      <button id="addSopCategoryBtn">Add</button>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-primary" id="closeSettings">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Report config modal (log) -->
+<div class="overlay" id="reportOverlay">
+  <div class="modal">
+    <h2>Generate log report</h2>
+    <div class="field">
+      <label>Time range</label>
+      <div class="seg" id="rangeSeg">
+        <button data-range="12" class="active">Last 12h</button>
+        <button data-range="24">Last 24h</button>
+        <button data-range="168">Last 7d</button>
+        <button data-range="0">All time</button>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Shift</label>
+        <select id="reportShift">
+          <option value="">Both shifts</option>
+          <option value="Day">Day only</option>
+          <option value="Night">Night only</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Customer</label>
+        <select id="reportCustomer"><option value="">All customers</option></select>
+      </div>
+    </div>
+    <div class="field">
+      <label>Include</label>
+      <div class="seg" id="reportScopeSeg">
+        <button data-scope="all" class="active">All entries</button>
+        <button data-scope="open">Open items only (not fully acknowledged)</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cancelReport">Cancel</button>
+      <button class="btn-primary" id="generateReportBtn">Generate &amp; print</button>
+    </div>
+  </div>
+</div>
+
+<datalist id="unitList"></datalist>
+<div id="printReport"></div>
+
+<script>
+(function(){
+  const CAT_PALETTE = ['amber','red','blue','violet','green','teal','rose'];
+  const STATION_PALETTE = ['blue','violet','amber','green','rose','teal'];
+  function colorVar(key){ return `var(--${key||'blue'})`; }
+  function tintVar(key){ return `var(--${key||'blue'}-dim)`; }
+
+  const DEFAULT_CONFIG = {
+    categories: [
+      {name:'Ops Preventable', colorKey:'amber'},
+      {name:'Non-Prev SD', colorKey:'red'},
+      {name:'Field Note', colorKey:'blue'},
+      {name:'Customer Note', colorKey:'violet'},
+      {name:'Work Order', colorKey:'green'},
+      {name:'Shift Change', colorKey:'teal'}
+    ],
+    sopCategories: ['Startup','Shutdown','Safety','Emergency Response','Equipment','General'],
+    customers: [],
+    units: [],
+    unitDirectory: [
+      {gs:'CB100000', name:'Blending', customer:'SL', location:'West TX'},
+      {gs:'GS190000', name:'NJ-38', customer:'EOG', location:'South TX'},
+      {gs:'GS190010', name:'NJ-55', customer:'EOG', location:'South TX'},
+      {gs:'GS250001', name:'Widow Jane', customer:'PR', location:'West TX'},
+      {gs:'GS250010', name:'JJ Bush', customer:'Crescent', location:'West TX'},
+      {gs:'GS251000', name:'Ringo', customer:'EOG', location:'South TX'},
+      {gs:'GS260020', name:'Full Nelson 1', customer:'Crescent', location:'West TX'},
+      {gs:'GS260030', name:'Big Chief', customer:'Scout', location:'West TX'},
+      {gs:'GS270000', name:'Carnival', customer:'Devon', location:'NM'},
+      {gs:'GS270010', name:'Paul Foster', customer:'Devon', location:'NM'},
+      {gs:'GS270060', name:'Neato Bandito', customer:'Mewbourne', location:'West TX'},
+      {gs:'GS270070', name:'Verhalen 1', customer:'Apache', location:'West TX'},
+      {gs:'GS270080', name:'LOE 1', customer:'Devon', location:'NM'},
+      {gs:'GS270090', name:'LOE 2', customer:'Devon', location:'NM'},
+      {gs:'GS280010', name:'Winnabego', customer:'Winnabego', location:'IL'},
+      {gs:'GS290010', name:'Colorado 1', customer:'Devon', location:'NM'},
+      {gs:'GS290020', name:'Colorado 2', customer:'Devon', location:'NM'},
+      {gs:'GS290030', name:'Golden Tee', customer:'Devon', location:'NM'},
+      {gs:'GS290040', name:'Mulva B', customer:'SM Energy', location:'NM'},
+      {gs:'GS290050', name:'Stork', customer:'Crescent', location:'West TX'},
+      {gs:'GS290060', name:'Tatanka 1', customer:'Devon', location:'NM'},
+      {gs:'GS290070', name:'Tatanka 2', customer:'Devon', location:'NM'},
+      {gs:'GS290080', name:'Jade West', customer:'PR', location:'NM'},
+      {gs:'GS290090', name:'Mulva A', customer:'SM Energy', location:'NM'},
+      {gs:'GS300000', name:'Patricia', customer:'XTO', location:'West TX'},
+      {gs:'GS300010', name:'Mims', customer:'XTO', location:'West TX'},
+      {gs:'GS310000', name:'Yada', customer:'SM Energy', location:'NM'},
+      {gs:'GS310010', name:'Bridgestate', customer:'PR', location:'NM'},
+      {gs:'GS310020', name:'Talco', customer:'SM Energy', location:'NM'},
+      {gs:'GS310030', name:'Otter', customer:'Crescent', location:'West TX'},
+      {gs:'GS310060', name:'Tree State', customer:'Continental', location:'West TX'},
+      {gs:'GS311010', name:'Ragin Cajun 2', customer:'Devon', location:'NM'},
+      {gs:'GS311020', name:'Date 14', customer:'EOG', location:'NM'},
+      {gs:'GS311030', name:'Mirror 1', customer:'Devon', location:'NM'},
+      {gs:'GS311040', name:'Mirror 2', customer:'Devon', location:'NM'},
+      {gs:'GS311050', name:'17 North', customer:'PR', location:'NM'},
+      {gs:'GS311060', name:'Forge 1', customer:'Devon', location:'NM'},
+      {gs:'GS311070', name:'Pearl Valley', customer:'Devon', location:'NM'},
+      {gs:'GS311080', name:'Queen Robyn', customer:'SM Energy', location:'NM'},
+      {gs:'GS311090', name:'Muskie 23 CTB 4', customer:'Devon', location:'NM'},
+      {gs:'GS311110', name:'Ragin Cajun 4', customer:'Devon', location:'NM'},
+      {gs:'GS311120', name:'Falcon Ridge', customer:'Oxy', location:'NM'},
+      {gs:'GS311130', name:'Cache River', customer:'OFFLINE', location:'OFFLINE'},
+      {gs:'GS311140', name:'Double Stamp Sea Bass', customer:'Mewbourne', location:'NM'},
+      {gs:'GS320000', name:'Scarlet 1', customer:'XTO', location:'West TX'},
+      {gs:'GS320010', name:'Scarlet 2', customer:'XTO', location:'West TX'},
+      {gs:'GS320020', name:'No Risk It', customer:'Greenlake', location:'West TX'},
+      {gs:'GS320040', name:'Rhaegal 1', customer:'XTO', location:'West TX'},
+      {gs:'GS320050', name:'Rhaegal 2', customer:'XTO', location:'West TX'},
+      {gs:'GS330000', name:'Billiken 6 CTB 1', customer:'Devon', location:'NM'},
+      {gs:'GS331000', name:'Aspen 1', customer:'Chevron', location:'NM'},
+      {gs:'GS331010', name:'Aspen 2', customer:'Chevron', location:'NM'},
+      {gs:'GS331020', name:'Powell 9 1.5', customer:'Oxy', location:'West TX'},
+      {gs:'GS331030', name:'Powell 9 1.5 Elk', customer:'Oxy', location:'West TX'},
+      {gs:'GS332000', name:'Verhalen 1.5', customer:'Apache', location:'West TX'},
+      {gs:'GS510000', name:'Green Valley Dairy', customer:'OCEP', location:'Wisconsin'},
+      {gs:'GS510010', name:'Tar Heel 1', customer:'OptimaBio', location:'North Carolina'},
+      {gs:'GS510020', name:'Tar Heel 2', customer:'OptimaBio', location:'North Carolina'},
+      {gs:'WS100000', name:'Alpha', customer:'OFFLINE', location:'OFFLINE'},
+      {gs:'WS100010', name:'Hamon', customer:'Devon Water', location:'NM'},
+      {gs:'WS100020', name:'Spyglass', customer:'Coterra Water', location:'NM'}
+    ],
+    stations: [
+      {id:'st1', name:'Station 1', colorKey:STATION_PALETTE[0], members:['Jason Brown','Jazmin Acosta','John Doreck','Joseph Boehnke']},
+      {id:'st2', name:'Station 2', colorKey:STATION_PALETTE[1], members:['Ciro Rocha','Daniel Corral','Karl Kluthe','Manolo Abrego']},
+      {id:'st3', name:'Station 3', colorKey:STATION_PALETTE[2], members:['Frank Hinojosa','Daniel Hernandez','Sergio Santoy']}
+    ],
+    supervisors: ['Josh Ramsey','Larry Chefor','Moses Munoz','Charles Foree','Lance Erdmann','Dylan Flesch']
+  };
+
+  let config = null;
+  let entries = [];
+  let handovers = [];
+  let pressingPoints = [];
+  let boardItems = [];
+  let sops = [];
+  let tasks = [];
+  let schedule = [];
+  let coverageRequests = [];
+  let importantDates = [];
+  let identity = null;
+  let currentView = 'all';
+  let currentCategoryFilter = null;
+  let currentShiftFilter = '';
+  let currentCustomerFilter = '';
+  let currentLocationFilter = '';
+  let currentStationFilter = null;
+  let currentHoView = 'all';
+  let currentMainTab = 'log';
+
+  function uid(p){ return (p||'e_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8); }
+
+  async function safeGet(key, shared){
+    try{ const r = await window.storage.get(key, shared); return r ? r.value : null; }catch(e){ return null; }
+  }
+  async function safeSet(key, value, shared){
+    try{ return await window.storage.set(key, value, shared); }catch(e){ console.error('storage set failed', key, e); return null; }
+  }
+
+  async function loadConfig(){
+    const raw = await safeGet('config', true);
+    if(raw){
+      try{
+        config = JSON.parse(raw);
+        config.categories = config.categories || DEFAULT_CONFIG.categories;
+        config.sopCategories = config.sopCategories || DEFAULT_CONFIG.sopCategories;
+        config.customers = config.customers || [];
+        config.units = config.units || [];
+        config.unitDirectory = config.unitDirectory || DEFAULT_CONFIG.unitDirectory;
+        config.stations = config.stations || DEFAULT_CONFIG.stations;
+        config.supervisors = config.supervisors || [];
+      }catch(e){ config = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); }
+    } else {
+      config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+      await safeSet('config', JSON.stringify(config), true);
+    }
+  }
+  async function saveConfig(){ await safeSet('config', JSON.stringify(config), true); }
+
+  async function loadIdentity(){ identity = await safeGet('identity', false); }
+  async function setIdentity(name){ identity = name || null; if(identity){ await safeSet('identity', identity, false); } }
+
+  async function loadTheme(){
+    const t = await safeGet('theme', false);
+    applyTheme(t === 'light' ? 'light' : 'dark');
+  }
+  function applyTheme(t){
+    if(t === 'light'){ document.documentElement.setAttribute('data-theme', 'light'); }
+    else { document.documentElement.removeAttribute('data-theme'); }
+    const btn = document.getElementById('themeToggleBtn');
+    if(btn) btn.textContent = t === 'light' ? '☀' : '☾';
+  }
+  async function toggleTheme(){
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const next = isLight ? 'dark' : 'light';
+    applyTheme(next);
+    await safeSet('theme', next, false);
+  }
+
+  async function loadEntries(){
+    let keys = [];
+    try{ const r = await window.storage.list('entry:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> entryEffectiveTs(b) - entryEffectiveTs(a));
+    entries = loaded;
+  }
+  async function saveEntry(entry){ await safeSet('entry:' + entry.id, JSON.stringify(entry), true); }
+
+  async function loadHandovers(){
+    let keys = [];
+    try{ const r = await window.storage.list('handover:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> b.ts - a.ts);
+    handovers = loaded;
+  }
+  async function saveHandover(ho){ await safeSet('handover:' + ho.id, JSON.stringify(ho), true); }
+
+  async function loadPressingPoints(){
+    let keys = [];
+    try{ const r = await window.storage.list('pp:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> b.ts - a.ts);
+    pressingPoints = loaded;
+  }
+  async function savePressingPoint(pp){ await safeSet('pp:' + pp.id, JSON.stringify(pp), true); }
+  async function deletePressingPoint(id){ try{ await window.storage.delete('pp:' + id, true); }catch(e){} pressingPoints = pressingPoints.filter(p=>p.id!==id); }
+
+  async function loadBoardItems(){
+    let keys = [];
+    try{ const r = await window.storage.list('board:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> b.ts - a.ts);
+    boardItems = loaded;
+  }
+  async function saveBoardItem(item){ await safeSet('board:' + item.id, JSON.stringify(item), true); }
+
+  async function loadSops(){
+    let keys = [];
+    try{ const r = await window.storage.list('sop:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> a.title.localeCompare(b.title));
+    sops = loaded;
+  }
+  async function saveSop(sop){ await safeSet('sop:' + sop.id, JSON.stringify(sop), true); }
+
+  async function loadTasks(){
+    let keys = [];
+    try{ const r = await window.storage.list('task:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> (a.eta||'9999').localeCompare(b.eta||'9999'));
+    tasks = loaded;
+  }
+  async function saveTask(task){ await safeSet('task:' + task.id, JSON.stringify(task), true); }
+
+  async function loadSchedule(){
+    let keys = [];
+    try{ const r = await window.storage.list('sched:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    schedule = loaded;
+  }
+  async function saveScheduleEntry(s){ await safeSet('sched:' + s.id, JSON.stringify(s), true); }
+  async function deleteScheduleEntry(id){ try{ await window.storage.delete('sched:' + id, true); }catch(e){} schedule = schedule.filter(s=>s.id!==id); }
+
+  async function loadCoverage(){
+    let keys = [];
+    try{ const r = await window.storage.list('cov:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    loaded.sort((a,b)=> b.ts - a.ts);
+    coverageRequests = loaded;
+  }
+  async function saveCoverage(c){ await safeSet('cov:' + c.id, JSON.stringify(c), true); }
+
+  async function loadImportantDates(){
+    let keys = [];
+    try{ const r = await window.storage.list('impdate:', true); keys = (r && r.keys) ? r.keys : []; }catch(e){ keys = []; }
+    const loaded = [];
+    for(const k of keys){ const raw = await safeGet(k, true); if(raw){ try{ loaded.push(JSON.parse(raw)); }catch(e){} } }
+    importantDates = loaded;
+  }
+  async function saveImportantDate(d){ await safeSet('impdate:' + d.id, JSON.stringify(d), true); }
+  async function deleteImportantDate(id){ try{ await window.storage.delete('impdate:' + id, true); }catch(e){} importantDates = importantDates.filter(d=>d.id!==id); }
+
+  function catInfo(name){ return (config.categories||[]).find(c=>c.name===name) || {name: name || 'Note', colorKey:'blue'}; }
+  function stationById(id){ return (config.stations||[]).find(s=>s.id===id) || {name:'Unknown', colorKey:'blue', members:[]}; }
+  function allPeopleFlat(){
+    const fromStations = (config.stations||[]).flatMap(s=>s.members||[]);
+    return Array.from(new Set([...fromStations, ...(config.supervisors||[])]));
+  }
+  function allOperatorsFlat(){
+    return Array.from(new Set((config.stations||[]).flatMap(s=>s.members||[])));
+  }
+  function isSupervisor(name){ return !!name && (config.supervisors||[]).includes(name); }
+  function personStationLabel(name){
+    const st = (config.stations||[]).find(s=>(s.members||[]).includes(name));
+    if(st) return st.name;
+    if((config.supervisors||[]).includes(name)) return 'Supervisor';
+    return '';
+  }
+
+  function timeAgo(ts){
+    const diff = Date.now() - ts; const min = Math.floor(diff/60000);
+    if(min < 1) return 'just now';
+    if(min < 60) return min + 'm ago';
+    const hr = Math.floor(min/60);
+    if(hr < 24) return hr + 'h ago';
+    return Math.floor(hr/24) + 'd ago';
+  }
+  function formatTs(ts){
+    const d = new Date(ts);
+    return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' ' + d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+  }
+  function nowTimeStr(){ const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+  function todayDateStr(){ const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function entryEffectiveTs(e){
+    if(e.date){
+      const t = e.startTime || '00:00';
+      const d = new Date(e.date + 'T' + t);
+      if(!isNaN(d.getTime())) return d.getTime();
+    }
+    return e.ts;
+  }
+  function computeDowntime(startStr, endStr){
+    if(!startStr || !endStr) return null;
+    const [sh,sm] = startStr.split(':').map(Number); const [eh,em] = endStr.split(':').map(Number);
+    let startMin = sh*60+sm, endMin = eh*60+em;
+    if(endMin < startMin) endMin += 24*60;
+    const diff = endMin - startMin;
+    return Math.floor(diff/60) + 'h ' + String(diff%60).padStart(2,'0') + 'm';
+  }
+  function escapeHtml(str){
+    return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // ---------- shared: identity & main tabs ----------
+
+  function populateIdentitySelects(){
+    let opts = '<option value="">Select name…</option>';
+    (config.stations||[]).forEach(s=>{
+      opts += `<optgroup label="${escapeHtml(s.name)}">` + (s.members||[]).map(m=>`<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') + `</optgroup>`;
+    });
+    if((config.supervisors||[]).length){
+      opts += `<optgroup label="Supervisors">` + config.supervisors.map(m=>`<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') + `</optgroup>`;
+    }
+    ['identitySelect','bannerIdentitySelect'].forEach(id=>{
+      const el = document.getElementById(id);
+      el.innerHTML = opts; el.value = identity || '';
+    });
+    document.getElementById('nameBanner').style.display = identity ? 'none' : 'flex';
+  }
+
+  function switchMainTab(tab){
+    currentMainTab = tab;
+    document.querySelectorAll('.main-tab').forEach(b=>b.classList.toggle('active', b.dataset.maintab===tab));
+    document.getElementById('logTab').classList.toggle('active', tab==='log');
+    document.getElementById('boardTab').classList.toggle('active', tab==='board');
+    document.getElementById('handoverTab').classList.toggle('active', tab==='handover');
+    document.getElementById('tasksTab').classList.toggle('active', tab==='tasks');
+    document.getElementById('sopsTab').classList.toggle('active', tab==='sops');
+    document.getElementById('calendarTab').classList.toggle('active', tab==='calendar');
+    document.getElementById('dashboardTab').classList.toggle('active', tab==='dashboard');
+    if(tab==='dashboard') renderDashboard();
+    if(tab==='board') renderBoard();
+    if(tab==='tasks') renderTasks();
+    if(tab==='sops') renderSops();
+    if(tab==='calendar') renderCalendar();
+  }
+
+  // ---------- LOG: rendering ----------
+
+  function populateCategoryFilters(){
+    const wrap = document.getElementById('categoryFilters');
+    let html = `<button class="pill-btn ${currentCategoryFilter===null?'active':''}" data-catf="">All categories</button>`;
+    (config.categories||[]).forEach(c=>{
+      html += `<button class="pill-btn ${currentCategoryFilter===c.name?'active':''}" data-catf="${escapeHtml(c.name)}"><span class="pill-dot" style="background:${colorVar(c.colorKey)}"></span>${escapeHtml(c.name)}</button>`;
+    });
+    wrap.innerHTML = html;
+    wrap.querySelectorAll('[data-catf]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ currentCategoryFilter = btn.dataset.catf || null; renderAll(); });
+    });
+  }
+  function unitLookup(name){
+    if(!name) return null;
+    const n = name.trim().toLowerCase();
+    return (config.unitDirectory||[]).find(u => u.name.toLowerCase() === n) || null;
+  }
+  function knownCustomers(){
+    const fromDir = (config.unitDirectory||[]).map(u=>u.customer);
+    return Array.from(new Set([...(config.customers||[]), ...fromDir, ...entries.map(e=>e.customer).filter(Boolean)])).sort();
+  }
+  function knownUnits(){
+    const fromDir = (config.unitDirectory||[]).map(u=>u.name);
+    return Array.from(new Set([...(config.units||[]), ...fromDir, ...entries.map(e=>e.unit).filter(Boolean)])).sort();
+  }
+  function knownLocations(){
+    return Array.from(new Set((config.unitDirectory||[]).map(u=>u.location).filter(Boolean))).sort();
+  }
+  function populateCustomerFilter(){
+    const el = document.getElementById('customerFilter'); const cur = currentCustomerFilter;
+    el.innerHTML = '<option value="">All customers</option>' + knownCustomers().map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    el.value = cur;
+  }
+  function populateLocationFilter(){
+    const el = document.getElementById('locationFilter'); const cur = currentLocationFilter;
+    el.innerHTML = '<option value="">All locations</option>' + knownLocations().map(l=>`<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+    el.value = cur;
+  }
+  function populateDatalists(){
+    document.getElementById('unitList').innerHTML = knownUnits().map(u=>`<option value="${escapeHtml(u)}">`).join('');
+  }
+  function populateReportCustomerSelect(){
+    document.getElementById('reportCustomer').innerHTML = '<option value="">All customers</option>' + knownCustomers().map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }
+
+  function unreadCountFor(name){
+    if(!name || isSupervisor(name)) return 0;
+    return entries.filter(e => e.requiresAck !== false && (!e.acks || !e.acks[name])).length;
+  }
+  function hoUnreadCountFor(name){
+    if(!name || isSupervisor(name)) return 0;
+    return handovers.filter(h => !h.acks || !h.acks[name]).length;
+  }
+
+  function renderUnreadBadge(){
+    const badge = document.getElementById('unreadBadge'); const n = unreadCountFor(identity);
+    if(identity && n > 0){ badge.style.display = 'inline-block'; badge.textContent = n; } else { badge.style.display = 'none'; }
+  }
+  function renderHoUnreadBadge(){
+    const badge = document.getElementById('hoUnreadBadge'); const n = hoUnreadCountFor(identity);
+    if(identity && n > 0){ badge.style.display = 'inline-block'; badge.textContent = n; } else { badge.style.display = 'none'; }
+  }
+
+  function renderFeed(){
+    const feed = document.getElementById('feed');
+    let list = entries.slice();
+    if(currentCategoryFilter) list = list.filter(e => e.category === currentCategoryFilter);
+    if(currentShiftFilter) list = list.filter(e => e.shift === currentShiftFilter);
+    if(currentCustomerFilter) list = list.filter(e => e.customer === currentCustomerFilter);
+    if(currentLocationFilter) list = list.filter(e => { const u = unitLookup(e.unit); return u && u.location === currentLocationFilter; });
+    if(currentView === 'unread'){
+      if(!identity){ feed.innerHTML = `<div class="empty-state"><div class="big">Pick your name first</div><div class="small">Select your name up top so we know what you've already reviewed.</div></div>`; return; }
+      if(isSupervisor(identity)){ feed.innerHTML = `<div class="empty-state"><div class="big">Not applicable to supervisors</div><div class="small">Acknowledgment only applies to operators — supervisors have nothing to review here.</div></div>`; return; }
+      list = list.filter(e => e.requiresAck !== false && (!e.acks || !e.acks[identity]));
+    }
+    if(list.length === 0){
+      feed.innerHTML = `<div class="empty-state"><div class="big">${currentView==='unread' ? "You're all caught up" : 'No log entries yet'}</div><div class="small">${currentView==='unread' ? 'Nothing new to review right now.' : "First one's on you — log a learning so it doesn't get lost."}</div></div>`;
+      return;
+    }
+    const people = allOperatorsFlat();
+    const supervisorMode = isSupervisor(identity);
+    feed.innerHTML = list.map(e=>{
+      const cat = catInfo(e.category);
+      const isShiftChange = e.category === 'Shift Change';
+      const needsAck = e.requiresAck !== false;
+      const acks = e.acks || {};
+      const ackedBy = people.filter(o => acks[o]);
+      const iAcked = identity && acks[identity];
+      const dots = people.map(o => `<span class="dm-dot ${acks[o]?'filled':''}"></span>`).join('');
+      const whoList = people.map(o => acks[o] ? `<span>✓ ${escapeHtml(o)}</span>` : `<span style="opacity:.4">○ ${escapeHtml(o)}</span>`).join('');
+      const downtime = computeDowntime(e.startTime, e.endTime);
+      const stLabel = personStationLabel(e.author);
+      const unitInfo = unitLookup(e.unit);
+      const effTs = entryEffectiveTs(e);
+      let timeLine = '';
+      if(e.startTime || e.endTime || downtime){
+        timeLine = `<div class="entry-time-line">${e.startTime ? `<span>Start <b>${escapeHtml(e.startTime)}</b></span>` : ''}${e.endTime ? `<span>End <b>${escapeHtml(e.endTime)}</b></span>` : ''}${downtime ? `<span>Downtime <b>${downtime}</b></span>` : ''}</div>`;
+      }
+      let ackRowHtml;
+      if(!needsAck){
+        ackRowHtml = `<div class="ack-row"><span class="ack-count" style="font-style:italic;">No acknowledgment required</span></div>`;
+      } else if(supervisorMode){
+        ackRowHtml = `<div class="ack-row">
+            <div class="dot-matrix" title="${ackedBy.length}/${people.length} acknowledged">${dots}</div>
+            <span class="ack-count">${ackedBy.length}/${people.length} acknowledged</span>
+            <button class="who-toggle" data-toggle="${e.id}">who's seen this</button>
+            <span class="ack-count" style="margin-left:auto;font-style:italic;">Supervisors don't acknowledge</span>
+          </div>`;
+      } else {
+        ackRowHtml = `<div class="ack-row">
+            <div class="dot-matrix" title="${ackedBy.length}/${people.length} acknowledged">${dots}</div>
+            <span class="ack-count">${ackedBy.length}/${people.length} acknowledged</span>
+            <button class="who-toggle" data-toggle="${e.id}">who's seen this</button>
+            <button class="ack-btn ${iAcked?'done':''}" data-ack="${e.id}" ${(!identity||iAcked)?'disabled':''}>${iAcked ? '✓ You acknowledged' : (identity ? 'Acknowledge' : 'Select name to ack')}</button>
+          </div>`;
+      }
+      return `
+      <div class="entry ${isShiftChange?'shiftchange':''}" data-id="${e.id}">
+        <div class="entry-rail" style="background:${colorVar(cat.colorKey)}"></div>
+        <div class="entry-body">
+          <div class="entry-top">
+            <span class="cat-pill" style="background:${tintVar(cat.colorKey)};color:${colorVar(cat.colorKey)};">${escapeHtml(cat.name)}</span>
+            <span class="priority-led ${e.priority==='urgent'?'urgent':''}" title="${e.priority==='urgent'?'Urgent':'Normal'}"></span>
+            ${e.unit ? `<span class="unit-tag">${escapeHtml(e.unit)}</span>` : ''}
+            ${unitInfo ? `<span class="shift-tag" title="${escapeHtml(unitInfo.location)}">${escapeHtml(unitInfo.gs)}</span>` : ''}
+            ${e.customer ? `<span class="customer-tag">${escapeHtml(e.customer)}</span>` : ''}
+            ${e.shift ? `<span class="shift-tag">${e.shift==='Day'?'☀':'☾'} ${escapeHtml(e.shift)}</span>` : ''}
+            <span class="meta-right">${escapeHtml(e.author)}${stLabel?` <span class="station-badge">${escapeHtml(stLabel)}</span>`:''} · ${formatTs(effTs)} · ${timeAgo(effTs)}</span>
+          </div>
+          <p class="entry-title">${escapeHtml(e.title)}</p>
+          ${e.body ? `<p class="entry-desc">${escapeHtml(e.body)}</p>` : ''}
+          ${timeLine}
+          ${ackRowHtml}
+          <div class="who-list" id="who-${e.id}">${whoList}</div>
+        </div>
+      </div>`;
+    }).join('');
+    feed.querySelectorAll('[data-ack]').forEach(btn=> btn.addEventListener('click', ()=> handleAck(btn.dataset.ack)));
+    feed.querySelectorAll('[data-toggle]').forEach(btn=> btn.addEventListener('click', ()=>{ document.getElementById('who-' + btn.dataset.toggle).classList.toggle('open'); }));
+  }
+
+  function renderAll(){
+    populateCategoryFilters(); populateCustomerFilter(); populateLocationFilter(); renderUnreadBadge(); renderFeed();
+    populateStationFilters(); renderHoUnreadBadge(); renderHandoverFeed();
+    renderPressingPoints();
+    if(currentMainTab === 'dashboard') renderDashboard();
+    if(currentMainTab === 'board') renderBoard();
+    document.getElementById('lastSync').textContent = 'Last synced ' + new Date().toLocaleTimeString();
+  }
+
+  async function handleAck(id){
+    if(!identity || isSupervisor(identity)) return;
+    const entry = entries.find(e=>e.id===id); if(!entry) return;
+    entry.acks = entry.acks || {}; if(entry.acks[identity]) return;
+    entry.acks[identity] = Date.now();
+    await saveEntry(entry); renderAll();
+  }
+
+  function populateQuickEntryOptions(){
+    const catSel = document.getElementById('qeCategory');
+    catSel.innerHTML = (config.categories||[]).map(c=>`<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+    populateQuickCustomerSelect();
+    populateQuickUnitSelect(null);
+  }
+  function populateQuickCustomerSelect(){
+    const sel = document.getElementById('qeCustomer');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Select…</option>' + knownCustomers().map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('') + '<option value="__other__">Other…</option>';
+    if(cur && [...sel.options].some(o=>o.value===cur)) sel.value = cur;
+  }
+  function populateQuickUnitSelect(filterCustomer){
+    const sel = document.getElementById('qeUnit');
+    let list;
+    if(filterCustomer && filterCustomer !== '__other__'){
+      list = (config.unitDirectory||[]).filter(u=>u.customer===filterCustomer).map(u=>u.name);
+      if(list.length === 0) list = knownUnits();
+    } else {
+      list = knownUnits();
+    }
+    list = Array.from(new Set(list)).sort();
+    sel.innerHTML = '<option value="">Select…</option>' + list.map(u=>`<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('') + '<option value="__other__">Other…</option>';
+  }
+  function initQuickEntryDefaults(){
+    document.getElementById('qeDate').value = todayDateStr();
+    document.getElementById('qeStart').value = nowTimeStr();
+    document.getElementById('qeShift').value = (new Date().getHours() >= 6 && new Date().getHours() < 18) ? 'Day' : 'Night';
+  }
+  function handleQuickCustomerChange(){
+    const sel = document.getElementById('qeCustomer');
+    const otherInput = document.getElementById('qeCustomerOther');
+    if(sel.value === '__other__'){ otherInput.style.display = 'block'; otherInput.focus(); }
+    else { otherInput.style.display = 'none'; otherInput.value = ''; }
+    populateQuickUnitSelect(sel.value);
+  }
+  function handleQuickUnitChange(){
+    const unitSel = document.getElementById('qeUnit');
+    const otherInput = document.getElementById('qeUnitOther');
+    if(unitSel.value === '__other__'){ otherInput.style.display = 'block'; otherInput.focus(); return; }
+    otherInput.style.display = 'none'; otherInput.value = '';
+    const chosenUnit = unitSel.value;
+    const hit = unitLookup(chosenUnit);
+    if(hit){
+      const custSel = document.getElementById('qeCustomer');
+      if(custSel.value !== hit.customer){
+        custSel.value = hit.customer;
+        document.getElementById('qeCustomerOther').style.display = 'none';
+        document.getElementById('qeCustomerOther').value = '';
+        populateQuickUnitSelect(hit.customer);
+        unitSel.value = chosenUnit;
+      }
+    }
+  }
+  function getSelectOrOther(selectId, otherId){
+    const sel = document.getElementById(selectId);
+    if(sel.value === '__other__') return document.getElementById(otherId).value.trim();
+    return sel.value;
+  }
+
+  async function submitQuickEntry(){
+    const title = document.getElementById('qeSummary').value.trim();
+    if(!title){ document.getElementById('qeSummary').focus(); return; }
+    if(!identity){ alert('Select your name at the top first so entries are attributed correctly.'); return; }
+    const customer = getSelectOrOther('qeCustomer','qeCustomerOther');
+    const unit = getSelectOrOther('qeUnit','qeUnitOther');
+    const date = document.getElementById('qeDate').value || todayDateStr();
+    const startTime = document.getElementById('qeStart').value;
+    const endTime = document.getElementById('qeEnd').value;
+    const category = document.getElementById('qeCategory').value;
+    const shift = document.getElementById('qeShift').value;
+    const priority = document.getElementById('qePriority').value;
+    const requiresAck = document.getElementById('qeRequireAck').checked;
+
+    const entry = { id: uid('e_'), ts: Date.now(), author: identity, date, customer, unit, category, shift, priority, startTime, endTime, title, body:'', requiresAck, acks: { [identity]: Date.now() } };
+    await saveEntry(entry);
+    entries.push(entry);
+    entries.sort((a,b)=> entryEffectiveTs(b) - entryEffectiveTs(a));
+
+    let changed = false;
+    if(customer && !config.customers.includes(customer)){ config.customers.push(customer); changed = true; }
+    if(unit && !config.units.includes(unit)){ config.units.push(unit); changed = true; }
+    if(changed) await saveConfig();
+
+    // reset just the fast-changing fields; keep date/shift/category/priority for quick consecutive entries
+    populateQuickCustomerSelect();
+    document.getElementById('qeCustomer').value = '';
+    document.getElementById('qeCustomerOther').style.display = 'none';
+    document.getElementById('qeCustomerOther').value = '';
+    populateQuickUnitSelect(null);
+    document.getElementById('qeUnit').value = '';
+    document.getElementById('qeUnitOther').style.display = 'none';
+    document.getElementById('qeUnitOther').value = '';
+    document.getElementById('qeSummary').value = '';
+    document.getElementById('qeEnd').value = '';
+    document.getElementById('qeStart').value = nowTimeStr();
+    document.getElementById('qeRequireAck').checked = true;
+    populateDatalists();
+    renderAll();
+    document.getElementById('qeCustomer').focus();
+  }
+
+  // ---------- HANDOVER: rendering ----------
+
+  function populateStationFilters(){
+    const wrap = document.getElementById('stationFilters');
+    let html = `<button class="pill-btn ${currentStationFilter===null?'active':''}" data-stf="">All stations</button>`;
+    (config.stations||[]).forEach(s=>{
+      html += `<button class="pill-btn ${currentStationFilter===s.id?'active':''}" data-stf="${s.id}"><span class="pill-dot" style="background:${colorVar(s.colorKey)}"></span>${escapeHtml(s.name)}</button>`;
+    });
+    wrap.innerHTML = html;
+    wrap.querySelectorAll('[data-stf]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ currentStationFilter = btn.dataset.stf || null; renderHandoverFeed(); });
+    });
+  }
+
+  function renderHandoverFeed(){
+    const feed = document.getElementById('handoverFeed');
+    let list = handovers.slice();
+    if(currentStationFilter) list = list.filter(h=>h.stationId === currentStationFilter);
+    if(currentHoView === 'unread'){
+      if(!identity){ feed.innerHTML = `<div class="empty-state"><div class="big">Pick your name first</div><div class="small">Select your name up top to track what you've reviewed.</div></div>`; return; }
+      list = list.filter(h => !h.acks || !h.acks[identity]);
+    }
+    if(list.length===0){
+      feed.innerHTML = `<div class="empty-state"><div class="big">${currentHoView==='unread' ? "You're all caught up" : 'No handovers logged yet'}</div><div class="small">${currentHoView==='unread' ? 'Nothing new to review right now.' : 'Post one at the end of shift so the incoming crew has full context.'}</div></div>`;
+      return;
+    }
+    feed.innerHTML = list.map(h=> renderHandoverCard(h)).join('');
+    feed.querySelectorAll('[data-ho-toggle]').forEach(el=>{
+      el.addEventListener('click', ()=>{ document.getElementById('ho-body-'+el.dataset.hoToggle).classList.toggle('open'); });
+    });
+    feed.querySelectorAll('[data-ho-ack]').forEach(btn=>{
+      btn.addEventListener('click', (ev)=>{ ev.stopPropagation(); handleHoAck(btn.dataset.hoAck); });
+    });
+    feed.querySelectorAll('[data-ho-print]').forEach(btn=>{
+      btn.addEventListener('click', (ev)=>{ ev.stopPropagation(); printHandover(btn.dataset.hoPrint); });
+    });
+  }
+
+  function renderHandoverCard(h){
+    const station = stationById(h.stationId);
+    const members = station.members || [];
+    const acks = h.acks || {};
+    const ackedBy = members.filter(m=>acks[m]);
+    const iAcked = identity && acks[identity];
+    const dots = members.map(m=>`<span class="dm-dot ${acks[m]?'filled':''}"></span>`).join('');
+    const whoList = members.map(m=> acks[m] ? `<span>✓ ${escapeHtml(m)}</span>` : `<span style="opacity:.4">○ ${escapeHtml(m)}</span>`).join('');
+
+    const wo = (h.workOrders||[]).filter(w=>w.wo || w.desc);
+    const units = (h.units||[]).filter(u=>u.name);
+
+    return `
+    <div class="ho-card" data-id="${h.id}">
+      <div class="ho-head" data-ho-toggle="${h.id}">
+        <span class="ho-station-chip" style="background:${tintVar(station.colorKey)};color:${colorVar(station.colorKey)};">${escapeHtml(station.name)}</span>
+        <div>
+          <div class="ho-title">${escapeHtml(h.date)} · ${escapeHtml(h.shift)} shift</div>
+          <div class="ho-sub">${escapeHtml(h.departing)} → ${escapeHtml(h.incoming||'—')} · ${timeAgo(h.ts)}</div>
+        </div>
+        <div class="spacer"></div>
+        <div class="dot-matrix" title="${ackedBy.length}/${members.length} crew acknowledged">${dots}</div>
+        <span class="ack-count">${ackedBy.length}/${members.length}</span>
+      </div>
+      <div class="ho-body" id="ho-body-${h.id}">
+        ${(h.activeNonRoutine && h.activeNonRoutine.length) ? `<div class="ho-section"><div class="ho-section-title">Active non-routine items</div>${h.activeNonRoutine.map(it=>`<div class="ho-text">${it.itemType ? `<span class="board-itemtype-chip ${it.itemType}" style="margin-right:6px;">${it.itemType==='deviation'?'Deviation':'Instruction'}</span>` : ''}${(it.units||[]).map(u=>`<span class="board-unit-chip" style="margin-right:4px;">${escapeHtml(u)}</span>`).join('')}<b>${escapeHtml(it.title)}</b>${it.body ? ' — ' + escapeHtml(it.body) : ''}</div>`).join('')}</div>` : ''}
+        ${h.generalNotes ? `<div class="ho-section"><div class="ho-section-title">General notes</div><div class="ho-text">${escapeHtml(h.generalNotes)}</div></div>` : ''}
+        ${h.longTerm ? `<div class="ho-section"><div class="ho-section-title">Long term ACT</div><div class="ho-text">${escapeHtml(h.longTerm)}</div></div>` : ''}
+        ${h.shortTerm ? `<div class="ho-section"><div class="ho-section-title">Short term ACT</div><div class="ho-text ${h.shortTermUrgent?'urgent':''}">${escapeHtml(h.shortTerm)}</div></div>` : ''}
+        ${wo.length ? `<div class="ho-section"><div class="ho-section-title">Work orders</div>${wo.map(w=>`<div class="ho-text"><b>${escapeHtml(w.wo||'—')}</b> — ${escapeHtml(w.desc||'')}</div>`).join('')}</div>` : ''}
+        <div class="ho-section">
+          <div class="ho-section-title">Status</div>
+          <div class="ho-status-grid">
+            ${h.mechanical ? `<div class="ho-status-item"><div class="l">Mechanical / OOS</div><div class="v">${escapeHtml(h.mechanical)}</div></div>` : ''}
+            ${h.subValves ? `<div class="ho-status-item"><div class="l">Sub valves / bypasses</div><div class="v">${escapeHtml(h.subValves)}</div></div>` : ''}
+            ${h.buckets ? `<div class="ho-status-item"><div class="l">Buckets OOS</div><div class="v">${escapeHtml(h.buckets)}</div></div>` : ''}
+            ${h.flash ? `<div class="ho-status-item"><div class="l">Flash vessel</div><div class="v">${escapeHtml(h.flash)}</div></div>` : ''}
+            ${h.safety ? `<div class="ho-status-item"><div class="l">Safety / spills</div><div class="v">${escapeHtml(h.safety)}</div></div>` : ''}
+          </div>
+        </div>
+        ${units.length ? `<div class="ho-section"><div class="ho-section-title">Units</div>
+          <table class="ho-units-table"><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th></tr>
+          ${units.map(u=>`<tr><td>${escapeHtml(u.name)}</td><td>${u.fluffed?'<span class="ho-check-yes">✓</span>':''}</td><td>${u.oberlin?'<span class="ho-check-yes">✓</span>':''}</td><td>${escapeHtml(u.bypasses||'')}</td><td>${escapeHtml(u.notes||'')}</td></tr>`).join('')}
+          </table></div>` : ''}
+        ${h.important ? `<div class="ho-section"><div class="ho-section-title">Important notes</div><div class="ho-text">${escapeHtml(h.important)}</div></div>` : ''}
+        ${h.upcoming ? `<div class="ho-section"><div class="ho-section-title">Upcoming</div><div class="ho-text">${escapeHtml(h.upcoming)}</div></div>` : ''}
+        ${h.mocs ? `<div class="ho-section"><div class="ho-section-title">MOC's</div><div class="ho-text">${escapeHtml(h.mocs)}</div></div>` : ''}
+
+        <div class="ho-sign">Departing: <b style="color:var(--text)">${escapeHtml(h.departing)}</b> &nbsp;·&nbsp; Incoming: <b style="color:var(--text)">${escapeHtml(h.incoming||'—')}</b></div>
+
+        <div class="ho-actions">
+          <button class="who-toggle" onclick="this.nextElementSibling.classList.toggle('open')">who's acknowledged this (crew)</button>
+          <div class="who-list">${whoList}</div>
+        </div>
+        <div class="ho-actions">
+          <button class="ack-btn ${iAcked?'done':''}" data-ho-ack="${h.id}" ${(!identity||iAcked)?'disabled':''}>${iAcked?'✓ You acknowledged':(identity?'Acknowledge':'Select name to ack')}</button>
+          <button class="btn-ghost" data-ho-print="${h.id}" style="margin-left:auto;">🖶 Print this handover</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  async function handleHoAck(id){
+    if(!identity) return;
+    const h = handovers.find(x=>x.id===id); if(!h) return;
+    h.acks = h.acks || {}; if(h.acks[identity]) return;
+    h.acks[identity] = Date.now();
+    await saveHandover(h); renderAll();
+  }
+
+  // handover form dynamic rows state
+  let hoWorkOrderRows = [];
+  let hoUnitRows = [];
+
+  function renderWorkOrderRows(){
+    const table = document.getElementById('hoWorkOrdersTable');
+    table.querySelectorAll('tr.dyn-row').forEach(r=>r.remove());
+    hoWorkOrderRows.forEach((row, i)=>{
+      const tr = document.createElement('tr'); tr.className = 'dyn-row';
+      tr.innerHTML = `<td><input type="text" data-wo-field="wo" data-idx="${i}" value="${escapeHtml(row.wo||'')}" placeholder="WO#3388"></td>
+        <td><input type="text" data-wo-field="desc" data-idx="${i}" value="${escapeHtml(row.desc||'')}" placeholder="Description"></td>
+        <td><span class="dyn-rm" data-wo-rm="${i}">✕</span></td>`;
+      table.appendChild(tr);
+    });
+    table.querySelectorAll('[data-wo-field]').forEach(inp=>{
+      inp.addEventListener('input', ()=>{ hoWorkOrderRows[inp.dataset.idx][inp.dataset.woField] = inp.value; });
+    });
+    table.querySelectorAll('[data-wo-rm]').forEach(el=>{
+      el.addEventListener('click', ()=>{ hoWorkOrderRows.splice(parseInt(el.dataset.woRm,10),1); renderWorkOrderRows(); });
+    });
+  }
+  function renderUnitRows(){
+    const table = document.getElementById('hoUnitsTable');
+    table.querySelectorAll('tr.dyn-row').forEach(r=>r.remove());
+    hoUnitRows.forEach((row, i)=>{
+      const tr = document.createElement('tr'); tr.className = 'dyn-row';
+      tr.innerHTML = `<td><input type="text" list="unitList" data-u-field="name" data-idx="${i}" value="${escapeHtml(row.name||'')}" placeholder="Unit"></td>
+        <td style="text-align:center;"><input type="checkbox" data-u-field="fluffed" data-idx="${i}" ${row.fluffed?'checked':''}></td>
+        <td style="text-align:center;"><input type="checkbox" data-u-field="oberlin" data-idx="${i}" ${row.oberlin?'checked':''}></td>
+        <td><input type="text" data-u-field="bypasses" data-idx="${i}" value="${escapeHtml(row.bypasses||'')}"></td>
+        <td><input type="text" data-u-field="notes" data-idx="${i}" value="${escapeHtml(row.notes||'')}"></td>
+        <td><span class="dyn-rm" data-u-rm="${i}">✕</span></td>`;
+      table.appendChild(tr);
+    });
+    table.querySelectorAll('[data-u-field]').forEach(inp=>{
+      const evt = inp.type === 'checkbox' ? 'change' : 'input';
+      inp.addEventListener(evt, ()=>{
+        const v = inp.type === 'checkbox' ? inp.checked : inp.value;
+        hoUnitRows[inp.dataset.idx][inp.dataset.uField] = v;
+      });
+    });
+    table.querySelectorAll('[data-u-rm]').forEach(el=>{
+      el.addEventListener('click', ()=>{ hoUnitRows.splice(parseInt(el.dataset.uRm,10),1); renderUnitRows(); });
+    });
+  }
+
+  function openHandoverModal(){
+    if(!identity){ alert('Select your name at the top first so the handover is attributed correctly.'); return; }
+    const stSel = document.getElementById('hoStation');
+    stSel.innerHTML = (config.stations||[]).map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+    const myStation = (config.stations||[]).find(s=>(s.members||[]).includes(identity));
+    if(myStation) stSel.value = myStation.id;
+
+    document.getElementById('hoDate').value = todayDateStr();
+    document.getElementById('hoDeparting').value = identity;
+    document.getElementById('hoShiftSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active', b.dataset.shift==='Day'));
+    selectedHoShift = (new Date().getHours() >= 6 && new Date().getHours() < 18) ? 'Day' : 'Night';
+    document.getElementById('hoShiftSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active', b.dataset.shift===selectedHoShift));
+
+    populateHoIncomingSelect();
+    ['hoGeneralNotes','hoLongTerm','hoShortTerm','hoMechanical','hoSubValves','hoBuckets','hoFlash','hoSafety','hoImportant','hoUpcoming','hoMocs'].forEach(id=> document.getElementById(id).value = '');
+    document.getElementById('hoShortTermUrgent').checked = false;
+
+    const nrItems = activeNonRoutineItems();
+    const nrWrap = document.getElementById('hoNonRoutinePreview');
+    nrWrap.innerHTML = nrItems.length === 0
+      ? `<div style="font-size:12px;color:var(--muted-2);font-style:italic;">No active non-routine items right now.</div>`
+      : nrItems.map(it=>`<div style="font-size:12.5px;padding:6px 0;border-bottom:1px dashed var(--border);">
+          ${it.itemType ? `<span class="board-itemtype-chip ${it.itemType}" style="margin-right:6px;">${it.itemType==='deviation'?'Deviation':'Instruction'}</span>` : ''}
+          ${(it.units||[]).map(u=>`<span class="board-unit-chip" style="margin-right:4px;">${escapeHtml(u)}</span>`).join('')}
+          <b>${escapeHtml(it.title)}</b>${it.body ? ' — ' + escapeHtml(it.body) : ''}
+        </div>`).join('');
+
+    hoWorkOrderRows = [{wo:'',desc:''}];
+    hoUnitRows = (myStation ? knownUnitsForStation() : []).slice(0,0); // start empty, user adds
+    hoUnitRows = [{name:'',fluffed:false,oberlin:false,bypasses:'',notes:''}];
+    renderWorkOrderRows(); renderUnitRows();
+
+    document.getElementById('handoverOverlay').classList.add('open');
+  }
+  function knownUnitsForStation(){ return config.units || []; }
+  function closeHandoverModal(){ document.getElementById('handoverOverlay').classList.remove('open'); }
+
+  function populateHoIncomingSelect(){
+    const stId = document.getElementById('hoStation').value;
+    const station = stationById(stId);
+    const sel = document.getElementById('hoIncoming');
+    sel.innerHTML = '<option value="">TBD / not yet known</option>' + (station.members||[]).map(m=>`<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  }
+
+  let selectedHoShift = 'Day';
+
+  async function submitHandover(){
+    const stationId = document.getElementById('hoStation').value;
+    const date = document.getElementById('hoDate').value || todayDateStr();
+    const incoming = document.getElementById('hoIncoming').value;
+    const ho = {
+      id: uid('h_'), ts: Date.now(), stationId, date, shift: selectedHoShift,
+      departing: identity, incoming,
+      activeNonRoutine: activeNonRoutineItems().map(it=>({title:it.title, body:it.body, itemType:it.itemType, units:it.units||[]})),
+      generalNotes: document.getElementById('hoGeneralNotes').value.trim(),
+      longTerm: document.getElementById('hoLongTerm').value.trim(),
+      shortTerm: document.getElementById('hoShortTerm').value.trim(),
+      shortTermUrgent: document.getElementById('hoShortTermUrgent').checked,
+      workOrders: hoWorkOrderRows.filter(w=>w.wo||w.desc),
+      mechanical: document.getElementById('hoMechanical').value.trim(),
+      subValves: document.getElementById('hoSubValves').value.trim(),
+      buckets: document.getElementById('hoBuckets').value.trim(),
+      flash: document.getElementById('hoFlash').value.trim(),
+      safety: document.getElementById('hoSafety').value.trim(),
+      units: hoUnitRows.filter(u=>u.name),
+      important: document.getElementById('hoImportant').value.trim(),
+      upcoming: document.getElementById('hoUpcoming').value.trim(),
+      mocs: document.getElementById('hoMocs').value.trim(),
+      acks: { [identity]: Date.now() }
+    };
+    await saveHandover(ho); handovers.unshift(ho);
+
+    let changed = false;
+    ho.units.forEach(u=>{ if(u.name && !config.units.includes(u.name)){ config.units.push(u.name); changed = true; } });
+    if(changed) await saveConfig();
+
+    closeHandoverModal(); renderAll();
+  }
+
+  function printHandover(id){
+    const h = handovers.find(x=>x.id===id); if(!h) return;
+    const station = stationById(h.stationId);
+    const wo = (h.workOrders||[]).filter(w=>w.wo||w.desc);
+    const units = (h.units||[]).filter(u=>u.name);
+    const now = new Date();
+
+    const html = `
+      <div class="pr-page">
+        <div class="pr-header">
+          <div>
+            <div class="pr-title">${escapeHtml(station.name)} Handover</div>
+            <div class="pr-sub">${escapeHtml(h.date)} · ${escapeHtml(h.shift)} shift</div>
+          </div>
+          <div class="pr-meta">Printed ${now.toLocaleDateString()} ${now.toLocaleTimeString()}</div>
+        </div>
+        ${(h.activeNonRoutine && h.activeNonRoutine.length) ? `<div class="pr-ho-section"><div class="pr-ho-label">Active Non-Routine Items</div>${h.activeNonRoutine.map(it=>`<div class="pr-ho-text">[${it.itemType==='deviation'?'DEVIATION':'INSTRUCTION'}]${it.units&&it.units.length?' ('+it.units.map(escapeHtml).join(', ')+')':''} ${escapeHtml(it.title)}${it.body ? ' — ' + escapeHtml(it.body) : ''}</div>`).join('')}</div>` : ''}
+        ${h.generalNotes ? `<div class="pr-ho-section"><div class="pr-ho-label">General Notes</div><div class="pr-ho-text">${escapeHtml(h.generalNotes)}</div></div>` : ''}
+        ${h.longTerm ? `<div class="pr-ho-section"><div class="pr-ho-label">Long Term ACT</div><div class="pr-ho-text">${escapeHtml(h.longTerm)}</div></div>` : ''}
+        ${h.shortTerm ? `<div class="pr-ho-section"><div class="pr-ho-label">Short Term ACT</div><div class="pr-ho-text ${h.shortTermUrgent?'urgent':''}">${escapeHtml(h.shortTerm)}</div></div>` : ''}
+        ${wo.length ? `<div class="pr-ho-section"><div class="pr-ho-label">Work Orders</div><table class="pr-ho-table"><tr><th>WO#</th><th>Description</th></tr>${wo.map(w=>`<tr><td>${escapeHtml(w.wo||'')}</td><td>${escapeHtml(w.desc||'')}</td></tr>`).join('')}</table></div>` : ''}
+        <div class="pr-ho-section"><div class="pr-ho-label">Status</div>
+          <table class="pr-ho-table">
+            <tr><th>Mechanical/OOS</th><td>${escapeHtml(h.mechanical||'—')}</td></tr>
+            <tr><th>Sub Valves/Bypasses</th><td>${escapeHtml(h.subValves||'—')}</td></tr>
+            <tr><th>Buckets OOS</th><td>${escapeHtml(h.buckets||'—')}</td></tr>
+            <tr><th>Flash Vessel</th><td>${escapeHtml(h.flash||'—')}</td></tr>
+            <tr><th>Safety/Spills</th><td>${escapeHtml(h.safety||'—')}</td></tr>
+          </table>
+        </div>
+        ${units.length ? `<div class="pr-ho-section"><div class="pr-ho-label">Units</div><table class="pr-ho-table"><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th></tr>${units.map(u=>`<tr><td>${escapeHtml(u.name)}</td><td>${u.fluffed?'X':''}</td><td>${u.oberlin?'X':''}</td><td>${escapeHtml(u.bypasses||'')}</td><td>${escapeHtml(u.notes||'')}</td></tr>`).join('')}</table></div>` : ''}
+        ${h.important ? `<div class="pr-ho-section"><div class="pr-ho-label">Important Notes</div><div class="pr-ho-text">${escapeHtml(h.important)}</div></div>` : ''}
+        ${h.upcoming ? `<div class="pr-ho-section"><div class="pr-ho-label">Upcoming</div><div class="pr-ho-text">${escapeHtml(h.upcoming)}</div></div>` : ''}
+        ${h.mocs ? `<div class="pr-ho-section"><div class="pr-ho-label">MOC's</div><div class="pr-ho-text">${escapeHtml(h.mocs)}</div></div>` : ''}
+        <div class="pr-sign">
+          <div>Departing<br><br>${escapeHtml(h.departing)}</div>
+          <div>Incoming<br><br>${escapeHtml(h.incoming||'________________')}</div>
+        </div>
+      </div>`;
+    document.getElementById('printReport').innerHTML = html;
+    setTimeout(()=> window.print(), 50);
+  }
+
+  // ---------- supervisor dashboard ----------
+
+  let currentDashGroupFilter = null;
+
+  function groupLabelFor(person){
+    const st = (config.stations||[]).find(s=>(s.members||[]).includes(person));
+    if(st) return st.name;
+    if((config.supervisors||[]).includes(person)) return 'Supervisor';
+    return '—';
+  }
+
+  function personExpectedHandovers(person){
+    if(isSupervisor(person)) return [];
+    const st = (config.stations||[]).find(s=>(s.members||[]).includes(person));
+    if(st) return handovers.filter(h=>h.stationId === st.id);
+    return [];
+  }
+
+  function outstandingForPerson(person){
+    if(isSupervisor(person)) return { logs: [], handovers: [] };
+    const outLogs = entries.filter(e => e.requiresAck !== false && (!e.acks || !e.acks[person]));
+    const expectedHo = personExpectedHandovers(person);
+    const outHo = expectedHo.filter(h => !h.acks || !h.acks[person]);
+    return { logs: outLogs, handovers: outHo };
+  }
+
+  function populateDashGroupFilters(){
+    const wrap = document.getElementById('dashGroupFilters');
+    let html = `<button class="pill-btn ${currentDashGroupFilter===null?'active':''}" data-dgf="">Everyone</button>`;
+    (config.stations||[]).forEach(s=>{
+      html += `<button class="pill-btn ${currentDashGroupFilter===s.name?'active':''}" data-dgf="${escapeHtml(s.name)}"><span class="pill-dot" style="background:${colorVar(s.colorKey)}"></span>${escapeHtml(s.name)}</button>`;
+    });
+    html += `<button class="pill-btn ${currentDashGroupFilter==='Supervisor'?'active':''}" data-dgf="Supervisor">Supervisors</button>`;
+    wrap.innerHTML = html;
+    wrap.querySelectorAll('[data-dgf]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ currentDashGroupFilter = btn.dataset.dgf || null; renderDashboard(); });
+    });
+  }
+
+  function renderDashboard(){
+    populateDashGroupFilters();
+    const people = allPeopleFlat();
+    const rows = people.map(p => {
+      const out = outstandingForPerson(p);
+      return { person: p, group: groupLabelFor(p), logs: out.logs, handovers: out.handovers, total: out.logs.length + out.handovers.length };
+    });
+
+    const visibleRows = currentDashGroupFilter ? rows.filter(r=>r.group===currentDashGroupFilter) : rows;
+    visibleRows.sort((a,b)=> b.total - a.total);
+
+    const totalOutstandingLogs = rows.reduce((sum,r)=>sum+r.logs.length, 0);
+    const totalOutstandingHo = rows.reduce((sum,r)=>sum+r.handovers.length, 0);
+    const caughtUp = rows.filter(r=>r.total===0).length;
+    const behind = rows.filter(r=>r.total>0).length;
+
+    document.getElementById('dashStats').innerHTML = `
+      <div class="dash-stat"><span class="n">${people.length}</span><span class="l">Team members</span></div>
+      <div class="dash-stat"><span class="n" style="color:var(--green)">${caughtUp}</span><span class="l">Fully caught up</span></div>
+      <div class="dash-stat"><span class="n ${behind>0?'warn':''}">${behind}</span><span class="l">Have outstanding items</span></div>
+      <div class="dash-stat"><span class="n ${totalOutstandingLogs>0?'warn':''}">${totalOutstandingLogs}</span><span class="l">Unacked log entries (sum)</span></div>
+      <div class="dash-stat"><span class="n ${totalOutstandingHo>0?'warn':''}">${totalOutstandingHo}</span><span class="l">Unacked handovers (sum)</span></div>
+    `;
+
+    const table = document.getElementById('dashTable');
+    if(visibleRows.length === 0){
+      table.innerHTML = `<div class="empty-state"><div class="big">No one in this group yet</div><div class="small">Add people to this station in Settings.</div></div>`;
+      return;
+    }
+
+    table.innerHTML = visibleRows.map(r=>{
+      const logChip = r.logs.length ? `<span class="dash-count-chip has">${r.logs.length} log</span>` : `<span class="dash-count-chip clear">0 log</span>`;
+      const hoChip = r.handovers.length ? `<span class="dash-count-chip has">${r.handovers.length} handover</span>` : `<span class="dash-count-chip clear">0 handover</span>`;
+      const logItems = r.logs.slice().sort((a,b)=>entryEffectiveTs(a)-entryEffectiveTs(b)).map(e=>{
+        const cat = catInfo(e.category);
+        return `<div class="dash-item"><span class="dash-item-cat" style="background:${tintVar(cat.colorKey)};color:${colorVar(cat.colorKey)};">${escapeHtml(cat.name)}</span><span class="dash-item-title">${escapeHtml(e.title)}${e.unit?' · '+escapeHtml(e.unit):''}</span><span class="dash-item-age">${timeAgo(entryEffectiveTs(e))}</span></div>`;
+      }).join('');
+      const hoItems = r.handovers.slice().sort((a,b)=>a.ts-b.ts).map(h=>{
+        const st = stationById(h.stationId);
+        return `<div class="dash-item"><span class="dash-item-cat" style="background:${tintVar(st.colorKey)};color:${colorVar(st.colorKey)};">${escapeHtml(st.name)}</span><span class="dash-item-title">${escapeHtml(h.date)} ${escapeHtml(h.shift)} shift handover</span><span class="dash-item-age">${timeAgo(h.ts)}</span></div>`;
+      }).join('');
+
+      return `
+      <div class="dash-row" data-person="${escapeHtml(r.person)}">
+        <div class="dash-row-head" data-dash-toggle="${escapeHtml(r.person)}">
+          <span class="dash-name">${escapeHtml(r.person)}</span>
+          <span class="dash-group">${escapeHtml(r.group)}</span>
+          <div class="dash-counts">${logChip}${hoChip}</div>
+        </div>
+        <div class="dash-row-body" id="dashbody-${escapeHtml(r.person).replace(/[^a-zA-Z0-9]/g,'_')}">
+          ${r.logs.length ? `<div class="dash-subhead">Outstanding log entries</div>${logItems}` : ''}
+          ${r.handovers.length ? `<div class="dash-subhead">Outstanding handovers</div>${hoItems}` : ''}
+          ${r.total===0 ? `<div style="padding:10px 0;color:var(--muted);font-size:12.5px;">Nothing outstanding — fully caught up.</div>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    table.querySelectorAll('[data-dash-toggle]').forEach(el=>{
+      el.addEventListener('click', ()=>{
+        const id = 'dashbody-' + el.dataset.dashToggle.replace(/[^a-zA-Z0-9]/g,'_');
+        document.getElementById(id).classList.toggle('open');
+      });
+    });
+  }
+
+  function printDashboard(){
+    const people = allPeopleFlat();
+    const rows = people.map(p => {
+      const out = outstandingForPerson(p);
+      return { person: p, group: groupLabelFor(p), logs: out.logs, handovers: out.handovers, total: out.logs.length + out.handovers.length };
+    }).sort((a,b)=> b.total - a.total);
+
+    const now = new Date();
+    const behind = rows.filter(r=>r.total>0);
+
+    const rowsHtml = behind.length === 0
+      ? `<div class="pr-empty">Everyone is fully caught up. Nothing outstanding.</div>`
+      : behind.map(r=>{
+        const logLines = r.logs.map(e=>`<div>• [${escapeHtml(e.category)}] ${escapeHtml(e.title)}${e.unit?' — '+escapeHtml(e.unit):''} (${timeAgo(entryEffectiveTs(e))})</div>`).join('');
+        const hoLines = r.handovers.map(h=>{
+          const st = stationById(h.stationId);
+          return `<div>• ${escapeHtml(st.name)} handover — ${escapeHtml(h.date)} ${escapeHtml(h.shift)} shift (${timeAgo(h.ts)})</div>`;
+        }).join('');
+        return `<div class="pr-entry">
+          <div class="pr-entry-title">${escapeHtml(r.person)} <span style="font-weight:400;font-size:11px;color:#555;">(${escapeHtml(r.group)}) — ${r.total} outstanding</span></div>
+          <div class="pr-entry-desc">${logLines}${hoLines}</div>
+        </div>`;
+      }).join('');
+
+    const html = `<div class="pr-page">
+      <div class="pr-header">
+        <div><div class="pr-title">Outstanding Review Items</div><div class="pr-sub">Who hasn't acknowledged what, as of this moment</div></div>
+        <div class="pr-meta">Generated ${now.toLocaleDateString()} ${now.toLocaleTimeString()}</div>
+      </div>
+      <div class="pr-stats">
+        <div class="pr-stat"><span class="n">${people.length}</span><span class="l">Team members</span></div>
+        <div class="pr-stat"><span class="n">${rows.filter(r=>r.total===0).length}</span><span class="l">Caught up</span></div>
+        <div class="pr-stat"><span class="n">${behind.length}</span><span class="l">Have outstanding items</span></div>
+      </div>
+      <div class="pr-section-title">By person</div>
+      ${rowsHtml}
+      <div class="pr-footer"><span>Roster: ${people.length} people</span><span>Generated by Shift Log</span></div>
+    </div>`;
+    document.getElementById('printReport').innerHTML = html;
+    setTimeout(()=> window.print(), 50);
+  }
+
+  // ---------- pressing points sidebar ----------
+
+  function renderPressingPoints(){
+    const list = document.getElementById('ppList');
+    document.getElementById('ppCount').textContent = pressingPoints.length;
+    if(pressingPoints.length === 0){
+      list.innerHTML = `<div class="pp-empty">Nothing pinned. Add anything that needs eyes on it right now.</div>`;
+      return;
+    }
+    list.innerHTML = pressingPoints.map((p,i)=>{
+      const key = CAT_PALETTE[i % CAT_PALETTE.length];
+      return `<div class="pp-note" style="background:${tintVar(key)};color:${colorVar(key)};">
+        <div class="pp-text">${escapeHtml(p.text)}</div>
+        <div class="pp-meta"><span>${escapeHtml(p.author||'—')} · ${timeAgo(p.ts)}</span><span class="pp-rm" data-pp-rm="${p.id}">✕</span></div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-pp-rm]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        await deletePressingPoint(el.dataset.ppRm);
+        renderPressingPoints();
+      });
+    });
+  }
+
+  async function addPressingPoint(){
+    const input = document.getElementById('ppInput');
+    const text = input.value.trim();
+    if(!text) return;
+    if(!identity){ alert('Select your name at the top first.'); return; }
+    const pp = { id: uid('pp_'), ts: Date.now(), author: identity, text };
+    await savePressingPoint(pp);
+    pressingPoints.unshift(pp);
+    input.value = '';
+    renderPressingPoints();
+  }
+
+  // ---------- working board ----------
+
+  const BOARD_LABELS = { nonroutine:'Non-Routine', lessons:'Lessons Learned', known:'Known Issues', moc:'MOC' };
+  let currentBoardType = 'nonroutine';
+  let currentItemType = 'deviation';
+  let showResolved = { nonroutine:false, lessons:false, known:false, moc:false };
+
+  function renderBoardColumn(type){
+    const listEl = document.getElementById('list-' + type);
+    const items = boardItems.filter(b => b.boardType === type);
+    const active = items.filter(b => !b.resolved);
+    const resolved = items.filter(b => b.resolved);
+    document.getElementById('count-' + type).textContent = active.length;
+
+    const people = allOperatorsFlat();
+    const supervisorMode = isSupervisor(identity);
+
+    function cardHtml(item){
+      const acks = item.acks || {};
+      const ackedBy = people.filter(o=>acks[o]);
+      const iAcked = identity && acks[identity];
+      const dots = people.map(o=>`<span class="board-mini-dot ${acks[o]?'filled':''}"></span>`).join('');
+      const ackControl = supervisorMode
+        ? `<span class="board-ack-btn done" style="font-style:italic;">Supervisors don't ack</span>`
+        : `<button class="board-ack-btn ${iAcked?'done':''}" data-board-ack="${item.id}" ${(!identity||iAcked)?'disabled':''}>${iAcked?'✓ Acked':(identity?'Ack':'Select name')}</button>`;
+      let tagsHtml = '';
+      if(item.boardType === 'nonroutine'){
+        const typeChip = item.itemType ? `<span class="board-itemtype-chip ${item.itemType}">${item.itemType==='deviation'?'Deviation':'Instruction'}</span>` : '';
+        const unitChips = (item.units||[]).map(u=>`<span class="board-unit-chip">${escapeHtml(u)}</span>`).join('');
+        if(typeChip || unitChips) tagsHtml = `<div class="board-card-tags">${typeChip}${unitChips}</div>`;
+      }
+      return `<div class="board-card ${item.resolved?'resolved':''}" data-board-item="${item.id}">
+        ${tagsHtml}
+        <div class="board-card-title ${item.resolved?'strike':''}">${escapeHtml(item.title)}</div>
+        ${item.body ? `<div class="board-card-body">${escapeHtml(item.body)}</div>` : ''}
+        <div class="board-card-meta">${escapeHtml(item.author)} · ${timeAgo(item.ts)}</div>
+        <div class="board-card-actions">
+          <div class="board-mini-dots" title="${ackedBy.length}/${people.length} acknowledged">${dots}</div>
+          ${ackControl}
+          <button class="board-resolve-btn" data-board-resolve="${item.id}">${item.resolved?'Reopen':'Mark resolved'}</button>
+        </div>
+      </div>`;
+    }
+
+    let html = active.map(cardHtml).join('');
+    if(active.length === 0 && resolved.length === 0){
+      html = `<div class="board-empty">Nothing here yet.</div>`;
+    }
+    if(resolved.length > 0){
+      html += `<button class="board-show-resolved" data-board-toggle-resolved="${type}">${showResolved[type] ? 'Hide' : 'Show'} resolved (${resolved.length})</button>`;
+      if(showResolved[type]){
+        html += resolved.map(cardHtml).join('');
+      }
+    }
+    listEl.innerHTML = html;
+
+    listEl.querySelectorAll('[data-board-ack]').forEach(btn=>{
+      btn.addEventListener('click', ()=> handleBoardAck(btn.dataset.boardAck));
+    });
+    listEl.querySelectorAll('[data-board-resolve]').forEach(btn=>{
+      btn.addEventListener('click', ()=> toggleBoardResolved(btn.dataset.boardResolve));
+    });
+    listEl.querySelectorAll('[data-board-toggle-resolved]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const t = btn.dataset.boardToggleResolved;
+        showResolved[t] = !showResolved[t];
+        renderBoardColumn(t);
+      });
+    });
+  }
+
+  function renderBoard(){
+    ['nonroutine','lessons','known','moc'].forEach(renderBoardColumn);
+  }
+
+  function activeNonRoutineItems(){
+    return boardItems.filter(b => b.boardType === 'nonroutine' && !b.resolved);
+  }
+
+  async function handleBoardAck(id){
+    if(!identity || isSupervisor(identity)) return;
+    const item = boardItems.find(b=>b.id===id); if(!item) return;
+    item.acks = item.acks || {}; if(item.acks[identity]) return;
+    item.acks[identity] = Date.now();
+    await saveBoardItem(item);
+    renderBoardColumn(item.boardType);
+  }
+
+  async function toggleBoardResolved(id){
+    const item = boardItems.find(b=>b.id===id); if(!item) return;
+    item.resolved = !item.resolved;
+    await saveBoardItem(item);
+    renderBoardColumn(item.boardType);
+  }
+
+  function updateNonRoutineFieldsVisibility(){
+    document.getElementById('nonRoutineExtraFields').style.display = currentBoardType === 'nonroutine' ? 'block' : 'none';
+  }
+
+  function openBoardModal(boardType){
+    if(!identity){ alert('Select your name at the top first so entries are attributed correctly.'); return; }
+    currentBoardType = boardType || 'nonroutine';
+    currentItemType = 'deviation';
+    document.querySelectorAll('#boardTypeSeg button').forEach(b=>b.classList.toggle('active', b.dataset.boardType===currentBoardType));
+    document.querySelectorAll('#itemTypeSeg button').forEach(b=>b.classList.toggle('active', b.dataset.itemType===currentItemType));
+    updateNonRoutineFieldsVisibility();
+    document.getElementById('boardItemTitle').value = '';
+    document.getElementById('boardItemBody').value = '';
+    document.getElementById('boardItemUnits').value = '';
+    document.getElementById('boardOverlay').classList.add('open');
+    document.getElementById('boardItemTitle').focus();
+  }
+  function closeBoardModal(){ document.getElementById('boardOverlay').classList.remove('open'); }
+
+  async function submitBoardItem(){
+    const title = document.getElementById('boardItemTitle').value.trim();
+    if(!title){ document.getElementById('boardItemTitle').focus(); return; }
+    const body = document.getElementById('boardItemBody').value.trim();
+    const item = { id: uid('bi_'), ts: Date.now(), author: identity, boardType: currentBoardType, title, body, resolved:false, acks: { [identity]: Date.now() } };
+    if(currentBoardType === 'nonroutine'){
+      item.itemType = currentItemType;
+      item.units = document.getElementById('boardItemUnits').value.split(',').map(u=>u.trim()).filter(Boolean);
+    }
+    await saveBoardItem(item);
+    boardItems.unshift(item);
+    closeBoardModal();
+    renderBoardColumn(currentBoardType);
+  }
+
+  // ---------- SOPs ----------
+
+  let currentSopCategoryFilter = null;
+  let currentSopSearch = '';
+
+  function populateSopCategoryFilters(){
+    const wrap = document.getElementById('sopCategoryFilters');
+    let html = `<button class="pill-btn ${currentSopCategoryFilter===null?'active':''}" data-sopcatf="">All categories</button>`;
+    (config.sopCategories||[]).forEach(c=>{
+      html += `<button class="pill-btn ${currentSopCategoryFilter===c?'active':''}" data-sopcatf="${escapeHtml(c)}">${escapeHtml(c)}</button>`;
+    });
+    wrap.innerHTML = html;
+    wrap.querySelectorAll('[data-sopcatf]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ currentSopCategoryFilter = btn.dataset.sopcatf || null; renderSops(); });
+    });
+  }
+
+  function renderSops(){
+    populateSopCategoryFilters();
+    const feed = document.getElementById('sopFeed');
+    let list = sops.slice();
+    if(currentSopCategoryFilter) list = list.filter(s=>s.category===currentSopCategoryFilter);
+    if(currentSopSearch){
+      const q = currentSopSearch.toLowerCase();
+      list = list.filter(s=> s.title.toLowerCase().includes(q) || (s.body||'').toLowerCase().includes(q));
+    }
+    if(list.length===0){
+      feed.innerHTML = `<div class="empty-state"><div class="big">No procedures yet</div><div class="small">Add your first SOP so it's easy to find during a shift.</div></div>`;
+      return;
+    }
+    feed.innerHTML = list.map(s=>`
+      <div class="sop-card" data-sop="${s.id}">
+        <div class="sop-top">
+          <span class="sop-cat-pill">${escapeHtml(s.category||'General')}</span>
+          <span class="sop-meta">${escapeHtml(s.author)} · updated ${timeAgo(s.updatedTs||s.ts)}</span>
+        </div>
+        <div class="sop-title" data-sop-toggle="${s.id}" style="cursor:pointer;">${escapeHtml(s.title)}</div>
+        <div class="sop-body" id="sop-body-${s.id}">${escapeHtml(s.body||'')}</div>
+        ${s.link ? `<a class="sop-link" href="${escapeHtml(s.link)}" target="_blank" rel="noopener">Full document ↗</a>` : ''}
+      </div>`).join('');
+    feed.querySelectorAll('[data-sop-toggle]').forEach(el=>{
+      el.addEventListener('click', ()=>{ document.getElementById('sop-body-'+el.dataset.sopToggle).classList.toggle('open'); });
+    });
+  }
+
+  function populateSopCategorySelect(){
+    document.getElementById('sopCategory').innerHTML = (config.sopCategories||[]).map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }
+
+  function openSopModal(){
+    if(!identity){ alert('Select your name at the top first.'); return; }
+    populateSopCategorySelect();
+    document.getElementById('sopTitle').value = '';
+    document.getElementById('sopBody').value = '';
+    document.getElementById('sopLink').value = '';
+    document.getElementById('sopOverlay').classList.add('open');
+    document.getElementById('sopTitle').focus();
+  }
+  function closeSopModal(){ document.getElementById('sopOverlay').classList.remove('open'); }
+
+  async function submitSop(){
+    const title = document.getElementById('sopTitle').value.trim();
+    if(!title){ document.getElementById('sopTitle').focus(); return; }
+    const sop = {
+      id: uid('sop_'), ts: Date.now(), updatedTs: Date.now(), author: identity,
+      title, category: document.getElementById('sopCategory').value,
+      body: document.getElementById('sopBody').value.trim(),
+      link: document.getElementById('sopLink').value.trim()
+    };
+    await saveSop(sop);
+    sops.push(sop);
+    sops.sort((a,b)=> a.title.localeCompare(b.title));
+    closeSopModal();
+    renderSops();
+  }
+
+  // ---------- Operator Tasks ----------
+
+  let currentTaskView = 'all';
+
+  function populateTaskAssigneeCheckboxes(){
+    const wrap = document.getElementById('taskAssigneeList');
+    let html = '';
+    (config.stations||[]).forEach(s=>{
+      html += `<div class="assignee-group-label">${escapeHtml(s.name)}</div>`;
+      (s.members||[]).forEach(m=>{
+        html += `<label class="assignee-check-row"><input type="checkbox" value="${escapeHtml(m)}" class="task-assignee-check"> ${escapeHtml(m)}</label>`;
+      });
+    });
+    if((config.supervisors||[]).length){
+      html += `<div class="assignee-group-label">Supervisors</div>`;
+      config.supervisors.forEach(m=>{
+        html += `<label class="assignee-check-row"><input type="checkbox" value="${escapeHtml(m)}" class="task-assignee-check"> ${escapeHtml(m)}</label>`;
+      });
+    }
+    wrap.innerHTML = html;
+  }
+  function getCheckedAssignees(){
+    return Array.from(document.querySelectorAll('.task-assignee-check:checked')).map(cb=>cb.value);
+  }
+  function taskAssignees(t){
+    return Array.isArray(t.assignedTo) ? t.assignedTo : (t.assignedTo ? [t.assignedTo] : []);
+  }
+
+  function isTaskOverdue(t){
+    if(!t.eta || t.percentComplete >= 100) return false;
+    return t.eta < todayDateStr();
+  }
+
+  function renderTasks(){
+    const feed = document.getElementById('taskFeed');
+    let list = tasks.slice();
+    if(currentTaskView === 'mine') list = list.filter(t=>taskAssignees(t).includes(identity));
+    if(currentTaskView === 'created') list = list.filter(t=>t.createdBy === identity);
+    if(currentTaskView === 'overdue') list = list.filter(isTaskOverdue);
+
+    if((currentTaskView === 'mine' || currentTaskView === 'created') && !identity){
+      feed.innerHTML = `<div class="empty-state"><div class="big">Pick your name first</div><div class="small">Select your name up top to see your tasks.</div></div>`;
+      return;
+    }
+    if(list.length === 0){
+      feed.innerHTML = `<div class="empty-state"><div class="big">No tasks here</div><div class="small">${currentTaskView==='all' ? 'Assign one so work gets tracked, not just talked about.' : 'Nothing matches this filter right now.'}</div></div>`;
+      return;
+    }
+
+    feed.innerHTML = list.map(t=>{
+      const overdue = isTaskOverdue(t);
+      const pct = t.percentComplete || 0;
+      const priorityLabel = t.priority.charAt(0).toUpperCase() + t.priority.slice(1);
+      const assignees = taskAssignees(t);
+      const assigneeLabel = assignees.length ? assignees.map(escapeHtml).join(', ') : '—';
+      return `<div class="task-card ${overdue?'overdue':''}" data-task="${t.id}">
+        <div class="task-top">
+          <span class="task-priority ${t.priority}">${priorityLabel}</span>
+          <span class="task-meta" style="margin:0;"><b>${assigneeLabel}</b></span>
+          <span class="task-meta" style="margin:0;">from ${escapeHtml(t.createdBy)}</span>
+          <div class="spacer"></div>
+          ${t.eta ? `<span class="task-meta" style="margin:0;">${overdue?'<span class=\"overdue-tag\">OVERDUE</span> · ':''}Due <b>${escapeHtml(t.eta)}</b></span>` : ''}
+        </div>
+        <div class="task-title">${escapeHtml(t.title)}</div>
+        ${t.description ? `<div class="task-desc">${escapeHtml(t.description)}</div>` : ''}
+        <div class="task-progress-row">
+          <div class="task-progress-bar"><div class="task-progress-fill" style="width:${pct}%;"></div></div>
+          <span class="task-progress-pct">${pct}%</span>
+          <select class="task-progress-select" data-task-progress="${t.id}">
+            ${[0,10,25,50,75,90,100].map(v=>`<option value="${v}" ${pct===v?'selected':''}>${v}%</option>`).join('')}
+          </select>
+        </div>
+      </div>`;
+    }).join('');
+
+    feed.querySelectorAll('[data-task-progress]').forEach(sel=>{
+      sel.addEventListener('change', ()=> updateTaskProgress(sel.dataset.taskProgress, parseInt(sel.value,10)));
+    });
+  }
+
+  async function updateTaskProgress(id, pct){
+    const t = tasks.find(x=>x.id===id); if(!t) return;
+    t.percentComplete = pct;
+    if(pct >= 100) t.completedTs = Date.now();
+    else t.completedTs = null;
+    await saveTask(t);
+    renderTasks();
+  }
+
+  function openTaskModal(){
+    if(!identity){ alert('Select your name at the top first so tasks are attributed correctly.'); return; }
+    populateTaskAssigneeCheckboxes();
+    document.getElementById('taskTitle').value = '';
+    document.getElementById('taskDescription').value = '';
+    document.getElementById('taskPriority').value = 'normal';
+    document.getElementById('taskEta').value = '';
+    document.getElementById('taskOverlay').classList.add('open');
+    document.getElementById('taskTitle').focus();
+  }
+  function closeTaskModal(){ document.getElementById('taskOverlay').classList.remove('open'); }
+
+  async function submitTask(){
+    const title = document.getElementById('taskTitle').value.trim();
+    if(!title){ document.getElementById('taskTitle').focus(); return; }
+    const assignedTo = getCheckedAssignees();
+    if(assignedTo.length === 0){ alert('Check at least one person to assign this to.'); return; }
+    const task = {
+      id: uid('task_'), ts: Date.now(), createdBy: identity,
+      assignedTo,
+      title, description: document.getElementById('taskDescription').value.trim(),
+      priority: document.getElementById('taskPriority').value,
+      eta: document.getElementById('taskEta').value,
+      percentComplete: 0, completedTs: null
+    };
+    await saveTask(task);
+    tasks.push(task);
+    tasks.sort((a,b)=> (a.eta||'9999').localeCompare(b.eta||'9999'));
+    closeTaskModal();
+    renderTasks();
+  }
+
+  // ---------- Operations Calendar ----------
+
+  let calYear, calMonth; // calMonth 0-indexed
+  {
+    const now = new Date();
+    calYear = now.getFullYear();
+    calMonth = now.getMonth();
+  }
+
+  function dateStr(y,m,d){ return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
+
+  function renderCalendar(){
+    const label = new Date(calYear, calMonth, 1).toLocaleDateString(undefined,{month:'long',year:'numeric'});
+    document.getElementById('calMonthLabel').textContent = label;
+
+    const firstDow = new Date(calYear, calMonth, 1).getDay();
+    const daysInMonth = new Date(calYear, calMonth+1, 0).getDate();
+    const daysInPrevMonth = new Date(calYear, calMonth, 0).getDate();
+    const todayStr = todayDateStr();
+
+    const cells = [];
+    for(let i=0;i<firstDow;i++){
+      const d = daysInPrevMonth - firstDow + 1 + i;
+      const m = calMonth===0?11:calMonth-1, y = calMonth===0?calYear-1:calYear;
+      cells.push({d, dateStr: dateStr(y,m,d), otherMonth:true});
+    }
+    for(let d=1; d<=daysInMonth; d++){
+      cells.push({d, dateStr: dateStr(calYear,calMonth,d), otherMonth:false});
+    }
+    while(cells.length % 7 !== 0 || cells.length < 35){
+      const idx = cells.length - (firstDow + daysInMonth);
+      const d = idx + 1;
+      const m = calMonth===11?0:calMonth+1, y = calMonth===11?calYear+1:calYear;
+      cells.push({d, dateStr: dateStr(y,m,d), otherMonth:true});
+    }
+
+    const dowNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    let html = dowNames.map(n=>`<div class="cal-dow">${n}</div>`).join('');
+
+    html += cells.map(c=>{
+      const daySchedule = schedule.filter(s=>s.date===c.dateStr);
+      const dayImportant = importantDates.filter(i=>i.date===c.dateStr);
+      const dayCoverage = coverageRequests.filter(cv=>cv.date===c.dateStr && cv.status==='open');
+      const chips = [];
+      dayImportant.forEach(i=> chips.push(`<span class="cal-chip important" title="${escapeHtml(i.title)}">★ ${escapeHtml(i.title)}</span>`));
+      dayCoverage.forEach(()=> chips.push(`<span class="cal-chip coverage">Coverage needed</span>`));
+      daySchedule.slice(0,3).forEach(s=> chips.push(`<span class="cal-chip person" title="${escapeHtml(s.person)}">${escapeHtml(s.person)} (${s.shift==='Day'?'D':'N'})</span>`));
+      const extra = daySchedule.length > 3 ? `<span class="cal-more">+${daySchedule.length-3} more</span>` : '';
+      return `<div class="cal-day ${c.otherMonth?'other-month':''} ${c.dateStr===todayStr?'today':''}" data-cal-day="${c.dateStr}">
+        <span class="cal-day-num">${c.d}</span>
+        ${chips.join('')}
+        ${extra}
+      </div>`;
+    }).join('');
+
+    document.getElementById('calGrid').innerHTML = html;
+    document.querySelectorAll('[data-cal-day]').forEach(el=>{
+      el.addEventListener('click', ()=> openDayModal(el.dataset.calDay));
+    });
+
+    renderCoverageFeed();
+  }
+
+  function renderCoverageFeed(){
+    const feed = document.getElementById('coverageFeed');
+    const open = coverageRequests.filter(c=>c.status==='open').sort((a,b)=> a.date.localeCompare(b.date));
+    if(open.length===0){
+      feed.innerHTML = `<div class="empty-state"><div class="big">No open coverage requests</div><div class="small">Everything's covered right now.</div></div>`;
+      return;
+    }
+    feed.innerHTML = open.map(c=>`
+      <div class="entry" data-cov="${c.id}">
+        <div class="entry-rail" style="background:${colorVar('red')}"></div>
+        <div class="entry-body">
+          <div class="entry-top">
+            <span class="unit-tag">${escapeHtml(c.date)}</span>
+            <span class="shift-tag">${escapeHtml(c.shift)}</span>
+            <span class="meta-right">${escapeHtml(c.requestedBy)} · ${timeAgo(c.ts)}</span>
+          </div>
+          ${c.reason ? `<p class="entry-desc">${escapeHtml(c.reason)}</p>` : ''}
+          <div class="ack-row">
+            <button class="ack-btn" data-cov-cover="${c.id}">Mark covered</button>
+          </div>
+        </div>
+      </div>`).join('');
+    feed.querySelectorAll('[data-cov-cover]').forEach(btn=>{
+      btn.addEventListener('click', ()=> markCoverageCovered(btn.dataset.covCover));
+    });
+  }
+
+  async function markCoverageCovered(id){
+    const c = coverageRequests.find(x=>x.id===id); if(!c) return;
+    c.status = 'covered';
+    c.coveredBy = identity || c.coveredBy;
+    await saveCoverage(c);
+    renderCalendar();
+  }
+
+  let currentDayDate = null;
+
+  function populateDayScheduleOperatorSelect(){
+    const sel = document.getElementById('dayScheduleOperator');
+    let html = '';
+    (config.stations||[]).forEach(s=>{
+      html += `<optgroup label="${escapeHtml(s.name)}">` + (s.members||[]).map(m=>`<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') + `</optgroup>`;
+    });
+    sel.innerHTML = html;
+  }
+
+  function renderDayModalContent(){
+    document.getElementById('dayModalTitle').textContent = currentDayDate;
+    const schedList = document.getElementById('dayScheduleList');
+    const daySchedule = schedule.filter(s=>s.date===currentDayDate);
+    schedList.innerHTML = daySchedule.map(s=>`<div class="roster-item">${escapeHtml(s.person)} — ${escapeHtml(s.shift)}<span class="rm" data-rm-sched="${s.id}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">Nobody scheduled yet</div>';
+    schedList.querySelectorAll('[data-rm-sched]').forEach(el=>{
+      el.addEventListener('click', async ()=>{ await deleteScheduleEntry(el.dataset.rmSched); renderDayModalContent(); renderCalendar(); });
+    });
+
+    const impList = document.getElementById('dayImportantList');
+    const dayImportant = importantDates.filter(i=>i.date===currentDayDate);
+    impList.innerHTML = dayImportant.map(i=>`<div class="roster-item">${escapeHtml(i.title)}<span class="rm" data-rm-imp="${i.id}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">No important dates marked</div>';
+    impList.querySelectorAll('[data-rm-imp]').forEach(el=>{
+      el.addEventListener('click', async ()=>{ await deleteImportantDate(el.dataset.rmImp); renderDayModalContent(); renderCalendar(); });
+    });
+  }
+
+  function openDayModal(dateStr){
+    currentDayDate = dateStr;
+    populateDayScheduleOperatorSelect();
+    document.getElementById('dayImportantInput').value = '';
+    renderDayModalContent();
+    document.getElementById('dayOverlay').classList.add('open');
+  }
+  function closeDayModal(){ document.getElementById('dayOverlay').classList.remove('open'); renderCalendar(); }
+
+  async function addScheduleEntry(){
+    if(!identity){ alert('Select your name at the top first.'); return; }
+    const person = document.getElementById('dayScheduleOperator').value;
+    const shift = document.getElementById('dayScheduleShift').value;
+    if(!person) return;
+    const s = { id: uid('sc_'), date: currentDayDate, person, shift, ts: Date.now() };
+    await saveScheduleEntry(s);
+    schedule.push(s);
+    renderDayModalContent();
+  }
+
+  async function addImportantDateEntry(){
+    if(!identity){ alert('Select your name at the top first.'); return; }
+    const input = document.getElementById('dayImportantInput');
+    const title = input.value.trim();
+    if(!title) return;
+    const d = { id: uid('imp_'), date: currentDayDate, title, author: identity, ts: Date.now() };
+    await saveImportantDate(d);
+    importantDates.push(d);
+    input.value = '';
+    renderDayModalContent();
+  }
+
+  function openCoverageModal(){
+    if(!identity){ alert('Select your name at the top first.'); return; }
+    document.getElementById('covDate').value = todayDateStr();
+    document.getElementById('covShift').value = 'Day';
+    document.getElementById('covReason').value = '';
+    document.getElementById('coverageOverlay').classList.add('open');
+  }
+  function closeCoverageModal(){ document.getElementById('coverageOverlay').classList.remove('open'); }
+
+  async function submitCoverage(){
+    const date = document.getElementById('covDate').value;
+    if(!date) return;
+    const c = {
+      id: uid('cov_'), ts: Date.now(), requestedBy: identity,
+      date, shift: document.getElementById('covShift').value,
+      reason: document.getElementById('covReason').value.trim(),
+      status: 'open', coveredBy: null
+    };
+    await saveCoverage(c);
+    coverageRequests.unshift(c);
+    closeCoverageModal();
+    renderCalendar();
+  }
+
+  // ---------- settings ----------
+
+  function renderStationRosters(){
+    const wrap = document.getElementById('stationRosterWrap');
+    wrap.innerHTML = (config.stations||[]).map(s=>`
+      <div class="section-label"><span class="cat-color-dot" style="background:${colorVar(s.colorKey)}"></span>${escapeHtml(s.name)}
+        <span class="rm" data-rm-station="${s.id}" style="margin-left:auto;cursor:pointer;color:var(--muted-2);">remove station</span>
+      </div>
+      <div class="roster-list" id="stMembers-${s.id}"></div>
+      <div class="add-row">
+        <input type="text" id="stAddInput-${s.id}" placeholder="Add member to ${escapeHtml(s.name)}">
+        <button data-add-member="${s.id}">Add</button>
+      </div>
+    `).join('') + `
+      <div class="add-row" style="margin-top:6px;">
+        <input type="text" id="newStationInput" placeholder="Add new station name">
+        <button id="addStationBtn">Add station</button>
+      </div>
+    `;
+
+    (config.stations||[]).forEach(s=>{
+      const listEl = document.getElementById('stMembers-'+s.id);
+      listEl.innerHTML = (s.members||[]).map(m=>`<div class="roster-item">${escapeHtml(m)}<span class="rm" data-rm-member="${s.id}||${escapeHtml(m)}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">No members yet</div>';
+    });
+
+    wrap.querySelectorAll('[data-rm-station]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        config.stations = config.stations.filter(s=>s.id!==el.dataset.rmStation);
+        await saveConfig(); renderStationRosters(); populateIdentitySelects(); populateStationFilters();
+      });
+    });
+    wrap.querySelectorAll('[data-rm-member]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        const [stId, name] = el.dataset.rmMember.split('||');
+        const st = config.stations.find(s=>s.id===stId);
+        if(st) st.members = st.members.filter(m=>m!==name);
+        await saveConfig(); renderStationRosters(); populateIdentitySelects();
+      });
+    });
+    wrap.querySelectorAll('[data-add-member]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        const stId = el.dataset.addMember;
+        const input = document.getElementById('stAddInput-'+stId);
+        const name = input.value.trim(); if(!name) return;
+        const st = config.stations.find(s=>s.id===stId);
+        if(st && !(st.members||[]).includes(name)){ st.members = st.members||[]; st.members.push(name); }
+        await saveConfig(); input.value=''; renderStationRosters(); populateIdentitySelects();
+      });
+    });
+    const addStationBtn = document.getElementById('addStationBtn');
+    if(addStationBtn){
+      addStationBtn.addEventListener('click', async ()=>{
+        const input = document.getElementById('newStationInput');
+        const name = input.value.trim(); if(!name) return;
+        const colorKey = STATION_PALETTE[config.stations.length % STATION_PALETTE.length];
+        config.stations.push({id: uid('st_'), name, colorKey, members:[]});
+        await saveConfig(); input.value=''; renderStationRosters(); populateIdentitySelects(); populateStationFilters();
+      });
+    }
+  }
+
+  function renderSupervisorList(){
+    const wrap = document.getElementById('supervisorList');
+    wrap.innerHTML = (config.supervisors||[]).map(s=>`<div class="roster-item">${escapeHtml(s)}<span class="rm" data-rm-sup="${escapeHtml(s)}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">No supervisors yet</div>';
+    wrap.querySelectorAll('[data-rm-sup]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        config.supervisors = config.supervisors.filter(s=>s!==el.dataset.rmSup);
+        await saveConfig(); renderSupervisorList(); populateIdentitySelects();
+      });
+    });
+  }
+
+  function renderCategoryList(){
+    const wrap = document.getElementById('categoryList');
+    wrap.innerHTML = (config.categories||[]).map(c=>`<div class="roster-item"><span class="cat-color-dot" style="background:${colorVar(c.colorKey)}"></span>${escapeHtml(c.name)}<span class="rm" data-rm-cat="${escapeHtml(c.name)}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">No categories yet</div>';
+    wrap.querySelectorAll('[data-rm-cat]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        config.categories = config.categories.filter(c=>c.name!==el.dataset.rmCat);
+        await saveConfig(); renderCategoryList(); populateCategoryFilters(); populateQuickEntryOptions();
+      });
+    });
+  }
+
+  function renderSopCategoryList(){
+    const wrap = document.getElementById('sopCategoryList');
+    wrap.innerHTML = (config.sopCategories||[]).map(c=>`<div class="roster-item">${escapeHtml(c)}<span class="rm" data-rm-sopcat="${escapeHtml(c)}">remove</span></div>`).join('') || '<div style="color:var(--muted-2);font-size:12px;">No SOP categories yet</div>';
+    wrap.querySelectorAll('[data-rm-sopcat]').forEach(el=>{
+      el.addEventListener('click', async ()=>{
+        config.sopCategories = config.sopCategories.filter(c=>c!==el.dataset.rmSopcat);
+        await saveConfig(); renderSopCategoryList(); populateSopCategoryFilters();
+      });
+    });
+  }
+
+  function openSettings(){ renderStationRosters(); renderSupervisorList(); renderCategoryList(); renderSopCategoryList(); document.getElementById('settingsOverlay').classList.add('open'); }
+  function closeSettings(){ document.getElementById('settingsOverlay').classList.remove('open'); populateIdentitySelects(); renderAll(); }
+
+  async function addSupervisor(){
+    const input = document.getElementById('newSupervisorInput'); const name = input.value.trim(); if(!name) return;
+    config.supervisors = config.supervisors || [];
+    if(!config.supervisors.includes(name)) config.supervisors.push(name);
+    await saveConfig(); input.value=''; renderSupervisorList(); populateIdentitySelects();
+  }
+  async function addCategory(){
+    const input = document.getElementById('newCategoryInput'); const name = input.value.trim(); if(!name) return;
+    config.categories = config.categories || [];
+    if(config.categories.some(c=>c.name===name)){ input.value=''; return; }
+    config.categories.push({name, colorKey: CAT_PALETTE[config.categories.length % CAT_PALETTE.length]});
+    await saveConfig(); input.value=''; renderCategoryList(); populateCategoryFilters();
+  }
+  async function addSopCategory(){
+    const input = document.getElementById('newSopCategoryInput'); const name = input.value.trim(); if(!name) return;
+    config.sopCategories = config.sopCategories || [];
+    if(config.sopCategories.includes(name)){ input.value=''; return; }
+    config.sopCategories.push(name);
+    await saveConfig(); input.value=''; renderSopCategoryList(); populateSopCategoryFilters();
+  }
+
+  // ---------- printable LOG report ----------
+
+  let reportRangeHrs = 12, reportScope = 'all';
+
+  function openReportModal(){
+    populateReportCustomerSelect();
+    reportRangeHrs = 12; reportScope = 'all';
+    document.querySelectorAll('#rangeSeg button').forEach(b=>b.classList.toggle('active', b.dataset.range==='12'));
+    document.querySelectorAll('#reportScopeSeg button').forEach(b=>b.classList.toggle('active', b.dataset.scope==='all'));
+    document.getElementById('reportShift').value = '';
+    document.getElementById('reportOverlay').classList.add('open');
+  }
+  function closeReportModal(){ document.getElementById('reportOverlay').classList.remove('open'); }
+
+  function buildAndPrintReport(){
+    const shiftF = document.getElementById('reportShift').value;
+    const customerF = document.getElementById('reportCustomer').value;
+    const cutoff = reportRangeHrs > 0 ? Date.now() - reportRangeHrs*3600*1000 : 0;
+    const people = allOperatorsFlat();
+
+    let list = entries.filter(e => entryEffectiveTs(e) >= cutoff);
+    if(shiftF) list = list.filter(e => e.shift === shiftF);
+    if(customerF) list = list.filter(e => e.customer === customerF);
+    if(reportScope === 'open') list = list.filter(e => e.requiresAck !== false && (people.filter(o=>(e.acks||{})[o]).length) < people.length);
+    list.sort((a,b)=> entryEffectiveTs(a) - entryEffectiveTs(b));
+
+    const total = list.length;
+    const urgentCount = list.filter(e=>e.priority==='urgent').length;
+    const needsAckList = list.filter(e=>e.requiresAck !== false);
+    const fullyAcked = needsAckList.filter(e => people.length && people.every(o => (e.acks||{})[o])).length;
+    const zeroAcked = needsAckList.filter(e => people.filter(o=>(e.acks||{})[o]).length === 0).length;
+
+    const rangeLabel = reportRangeHrs === 0 ? 'All time' : (reportRangeHrs === 168 ? 'Last 7 days' : `Last ${reportRangeHrs} hours`);
+    const shiftLabel = shiftF ? (shiftF + ' shift') : 'Both shifts';
+    const customerLabel = customerF || 'All customers';
+    const now = new Date();
+
+    function entryHtml(e){
+      const cat = catInfo(e.category);
+      const acks = e.acks || {};
+      const ackedBy = people.filter(o=>acks[o]);
+      const notAcked = people.filter(o=>!acks[o]);
+      const downtime = computeDowntime(e.startTime, e.endTime);
+      const effTs = entryEffectiveTs(e);
+      if(e.category === 'Shift Change'){
+        return `<div class="pr-entry pr-shiftchange">Shift Change — ${escapeHtml(e.author)} · ${formatTs(effTs)}${e.title ? ' — ' + escapeHtml(e.title) : ''}</div>`;
+      }
+      return `<div class="pr-entry">
+        <div class="pr-entry-top"><span class="pr-cat">${escapeHtml(cat.name)}</span><span>${e.priority==='urgent' ? '<span class="pr-urgent">URGENT</span>' : 'Normal'}</span>${e.unit ? `<span>· ${escapeHtml(e.unit)}</span>` : ''}${e.customer ? `<span>· ${escapeHtml(e.customer)}</span>` : ''}<span>· ${escapeHtml(e.shift||'')}</span><span>· ${escapeHtml(e.author)}</span><span>· ${formatTs(effTs)}</span>${downtime ? `<span>· Downtime ${downtime}</span>` : ''}</div>
+        <div class="pr-entry-title">${escapeHtml(e.title)}</div>
+        ${e.body ? `<div class="pr-entry-desc">${escapeHtml(e.body)}</div>` : ''}
+        <div class="pr-ack-line">${e.requiresAck === false ? '<i>No acknowledgment required</i>' : `<b>${ackedBy.length}/${people.length} acknowledged</b>${notAcked.length ? ' — awaiting: ' + notAcked.map(escapeHtml).join(', ') : ''}`}</div>
+      </div>`;
+    }
+
+    const bodyHtml = total === 0 ? `<div class="pr-empty">No entries match this range/filter.</div>` : list.map(entryHtml).join('');
+
+    const html = `<div class="pr-page">
+      <div class="pr-header">
+        <div><div class="pr-title">Control Room Shift Report</div><div class="pr-sub">${escapeHtml(rangeLabel)} · ${escapeHtml(shiftLabel)} · ${escapeHtml(customerLabel)} · ${reportScope==='open' ? 'Open items only' : 'All entries'}</div></div>
+        <div class="pr-meta">Generated ${now.toLocaleDateString()} ${now.toLocaleTimeString()}<br>by ${escapeHtml(identity || 'Unspecified')}</div>
+      </div>
+      <div class="pr-stats">
+        <div class="pr-stat"><span class="n">${total}</span><span class="l">Total entries</span></div>
+        <div class="pr-stat"><span class="n">${urgentCount}</span><span class="l">Urgent</span></div>
+        <div class="pr-stat"><span class="n">${fullyAcked}</span><span class="l">Fully acked</span></div>
+        <div class="pr-stat"><span class="n">${zeroAcked}</span><span class="l">Zero acks</span></div>
+      </div>
+      <div class="pr-section-title">Log entries (chronological)</div>
+      ${bodyHtml}
+      <div class="pr-footer"><span>Roster: ${people.length} people</span><span>Generated by Shift Log</span></div>
+    </div>`;
+
+    document.getElementById('printReport').innerHTML = html;
+    closeReportModal();
+    setTimeout(()=> window.print(), 50);
+  }
+
+  // ---------- wiring ----------
+
+  function wire(){
+    document.querySelectorAll('[data-maintab]').forEach(b=> b.addEventListener('click', ()=> switchMainTab(b.dataset.maintab)));
+
+    document.getElementById('identitySelect').addEventListener('change', async (e)=>{ await setIdentity(e.target.value); populateIdentitySelects(); renderAll(); });
+    document.getElementById('bannerIdentitySelect').addEventListener('change', async (e)=>{ await setIdentity(e.target.value); populateIdentitySelects(); renderAll(); });
+
+    document.querySelectorAll('[data-view]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ document.querySelectorAll('[data-view]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentView = btn.dataset.view; renderFeed(); });
+    });
+    document.querySelectorAll('[data-hoview]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ document.querySelectorAll('[data-hoview]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentHoView = btn.dataset.hoview; renderHandoverFeed(); });
+    });
+    document.querySelectorAll('[data-shiftf]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ document.querySelectorAll('[data-shiftf]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentShiftFilter = btn.dataset.shiftf; renderFeed(); });
+    });
+    document.getElementById('customerFilter').addEventListener('change', (e)=>{ currentCustomerFilter = e.target.value; renderFeed(); });
+    document.getElementById('locationFilter').addEventListener('change', (e)=>{ currentLocationFilter = e.target.value; renderFeed(); });
+
+    document.getElementById('qeAddBtn').addEventListener('click', submitQuickEntry);
+    document.getElementById('qeSummary').addEventListener('keydown', (e)=>{ if(e.key==='Enter') submitQuickEntry(); });
+    document.getElementById('qeCustomer').addEventListener('change', handleQuickCustomerChange);
+    document.getElementById('qeUnit').addEventListener('change', handleQuickUnitChange);
+
+    document.getElementById('newHandoverBtn').addEventListener('click', openHandoverModal);
+    document.getElementById('cancelHandover').addEventListener('click', closeHandoverModal);
+    document.getElementById('submitHandover').addEventListener('click', submitHandover);
+    document.getElementById('handoverOverlay').addEventListener('click', (e)=>{ if(e.target.id==='handoverOverlay') closeHandoverModal(); });
+    document.getElementById('hoStation').addEventListener('change', populateHoIncomingSelect);
+    document.querySelectorAll('#hoShiftSeg button').forEach(b=> b.addEventListener('click', ()=>{ selectedHoShift = b.dataset.shift; document.querySelectorAll('#hoShiftSeg button').forEach(x=>x.classList.toggle('active', x===b)); }));
+    document.getElementById('addWorkOrderRow').addEventListener('click', ()=>{ hoWorkOrderRows.push({wo:'',desc:''}); renderWorkOrderRows(); });
+    document.getElementById('addUnitRow').addEventListener('click', ()=>{ hoUnitRows.push({name:'',fluffed:false,oberlin:false,bypasses:'',notes:''}); renderUnitRows(); });
+
+    document.getElementById('settingsBtn').addEventListener('click', openSettings);
+    document.getElementById('closeSettings').addEventListener('click', closeSettings);
+    document.getElementById('settingsOverlay').addEventListener('click', (e)=>{ if(e.target.id==='settingsOverlay') closeSettings(); });
+    document.getElementById('addSupervisorBtn').addEventListener('click', addSupervisor);
+    document.getElementById('newSupervisorInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addSupervisor(); });
+    document.getElementById('addCategoryBtn').addEventListener('click', addCategory);
+    document.getElementById('newCategoryInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addCategory(); });
+    document.getElementById('addSopCategoryBtn').addEventListener('click', addSopCategory);
+    document.getElementById('newSopCategoryInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addSopCategory(); });
+
+    document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+
+    document.getElementById('ppAddBtn').addEventListener('click', addPressingPoint);
+    document.getElementById('ppInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addPressingPoint(); });
+
+    document.querySelectorAll('[data-board-add]').forEach(btn=>{
+      btn.addEventListener('click', ()=> openBoardModal(btn.dataset.boardAdd));
+    });
+    document.querySelectorAll('#boardTypeSeg button').forEach(b=>{
+      b.addEventListener('click', ()=>{ currentBoardType = b.dataset.boardType; document.querySelectorAll('#boardTypeSeg button').forEach(x=>x.classList.toggle('active', x===b)); updateNonRoutineFieldsVisibility(); });
+    });
+    document.querySelectorAll('#itemTypeSeg button').forEach(b=>{
+      b.addEventListener('click', ()=>{ currentItemType = b.dataset.itemType; document.querySelectorAll('#itemTypeSeg button').forEach(x=>x.classList.toggle('active', x===b)); });
+    });
+    document.getElementById('cancelBoardItem').addEventListener('click', closeBoardModal);
+    document.getElementById('submitBoardItem').addEventListener('click', submitBoardItem);
+    document.getElementById('boardOverlay').addEventListener('click', (e)=>{ if(e.target.id==='boardOverlay') closeBoardModal(); });
+
+    document.getElementById('refreshBtn').addEventListener('click', async ()=>{ await loadEntries(); await loadHandovers(); await loadPressingPoints(); await loadBoardItems(); renderAll(); });
+
+    document.getElementById('reportBtn').addEventListener('click', openReportModal);
+    document.getElementById('cancelReport').addEventListener('click', closeReportModal);
+    document.getElementById('reportOverlay').addEventListener('click', (e)=>{ if(e.target.id==='reportOverlay') closeReportModal(); });
+    document.querySelectorAll('#rangeSeg button').forEach(b=> b.addEventListener('click', ()=>{ reportRangeHrs = parseInt(b.dataset.range, 10); document.querySelectorAll('#rangeSeg button').forEach(x=>x.classList.toggle('active', x===b)); }));
+    document.querySelectorAll('#reportScopeSeg button').forEach(b=> b.addEventListener('click', ()=>{ reportScope = b.dataset.scope; document.querySelectorAll('#reportScopeSeg button').forEach(x=>x.classList.toggle('active', x===b)); }));
+    document.getElementById('generateReportBtn').addEventListener('click', buildAndPrintReport);
+
+    document.getElementById('printDashboardBtn').addEventListener('click', printDashboard);
+
+    // SOPs
+    document.getElementById('newSopBtn').addEventListener('click', openSopModal);
+    document.getElementById('cancelSop').addEventListener('click', closeSopModal);
+    document.getElementById('submitSop').addEventListener('click', submitSop);
+    document.getElementById('sopOverlay').addEventListener('click', (e)=>{ if(e.target.id==='sopOverlay') closeSopModal(); });
+    document.getElementById('sopSearch').addEventListener('input', (e)=>{ currentSopSearch = e.target.value.trim(); renderSops(); });
+
+    // Operator Tasks
+    document.getElementById('newTaskBtn').addEventListener('click', openTaskModal);
+    document.getElementById('cancelTask').addEventListener('click', closeTaskModal);
+    document.getElementById('submitTask').addEventListener('click', submitTask);
+    document.getElementById('taskOverlay').addEventListener('click', (e)=>{ if(e.target.id==='taskOverlay') closeTaskModal(); });
+    document.querySelectorAll('[data-taskview]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ document.querySelectorAll('[data-taskview]').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentTaskView = btn.dataset.taskview; renderTasks(); });
+    });
+
+    // Ops Calendar
+    document.getElementById('calPrevBtn').addEventListener('click', ()=>{ calMonth--; if(calMonth<0){calMonth=11;calYear--;} renderCalendar(); });
+    document.getElementById('calNextBtn').addEventListener('click', ()=>{ calMonth++; if(calMonth>11){calMonth=0;calYear++;} renderCalendar(); });
+    document.getElementById('calTodayBtn').addEventListener('click', ()=>{ const n=new Date(); calYear=n.getFullYear(); calMonth=n.getMonth(); renderCalendar(); });
+    document.getElementById('calCoverageBtn').addEventListener('click', openCoverageModal);
+    document.getElementById('cancelCoverage').addEventListener('click', closeCoverageModal);
+    document.getElementById('submitCoverage').addEventListener('click', submitCoverage);
+    document.getElementById('coverageOverlay').addEventListener('click', (e)=>{ if(e.target.id==='coverageOverlay') closeCoverageModal(); });
+    document.getElementById('closeDayModal').addEventListener('click', closeDayModal);
+    document.getElementById('dayOverlay').addEventListener('click', (e)=>{ if(e.target.id==='dayOverlay') closeDayModal(); });
+    document.getElementById('dayScheduleAddBtn').addEventListener('click', addScheduleEntry);
+    document.getElementById('dayImportantAddBtn').addEventListener('click', addImportantDateEntry);
+    document.getElementById('dayImportantInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addImportantDateEntry(); });
+  }
+
+  async function init(){
+    await loadConfig(); await loadIdentity(); await loadTheme();
+    await loadEntries(); await loadHandovers(); await loadPressingPoints(); await loadBoardItems();
+    await loadSops(); await loadTasks(); await loadSchedule(); await loadCoverage(); await loadImportantDates();
+    populateIdentitySelects(); populateQuickEntryOptions(); initQuickEntryDefaults(); populateDatalists();
+    wire(); renderAll();
+    setInterval(async ()=>{
+      await loadEntries(); await loadHandovers(); await loadPressingPoints(); await loadBoardItems();
+      await loadSops(); await loadTasks(); await loadSchedule(); await loadCoverage(); await loadImportantDates();
+      renderAll();
+      if(currentMainTab==='tasks') renderTasks();
+      if(currentMainTab==='sops') renderSops();
+      if(currentMainTab==='calendar') renderCalendar();
+    }, 20000);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

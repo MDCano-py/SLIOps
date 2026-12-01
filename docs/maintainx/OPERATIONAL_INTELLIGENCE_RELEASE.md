@@ -121,3 +121,21 @@ Base: `integration/wos-unified-reconciled-2026-11-24` @ `3a9f46e9`
 - Live inventory sync/mapping acceptance requires MSI deployment + migration 025
 - n8n workflow inspection required before any historical event dispatch
 - npm advisory `GHSA-w5hq-g745-h8pq` (uuid via `@azure/msal-node`) — recheck at release; do not `npm audit fix --force`
+- Public vendor portal DNS/CloudFront/API not provisioned → external vendor acceptance **not claimed**
+- Control Room UI screenshots await non-prod session after migrations 026/027
+
+## 10. Control Room feature parity + Vendor Portal (mandatory supplement)
+
+| Deliverable | Location / status |
+|---|---|
+| Feature-parity matrix vs `shift-log (2).html` | `docs/control-room/SHIFT_LOG_FEATURE_PARITY_MATRIX.md` |
+| CR parity migrations | `026`, `027` + `api/lib/control-room/parity.js` + UI wiring |
+| Screenshot checklist | `docs/control-room/SCREENSHOTS.md` (capture pending staging) |
+| Vendor portal surface | `vendor-portal.html` + `/vendor/workspace/submissions` |
+| Vendor Bridge adapter | `api/lib/vendor/bridge/*` (offline tested) |
+| Trust boundary + IaC proposal | `docs/vendor-portal/VENDOR_BRIDGE_ARCHITECTURE.md` |
+| Acceptance / legal notes | `docs/vendor-portal/ACCEPTANCE_AND_LEGAL.md` |
+| Offline bridge tests | `node scripts/security/vendor-bridge-acceptance-test.js` |
+| External submissions table | `migrations/028_vendor_external_submissions.sql` |
+
+No AWS, DNS, IAM, Appgate, or live EC2/DB writes were performed for this supplement.

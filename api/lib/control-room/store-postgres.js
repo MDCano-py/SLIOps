@@ -296,32 +296,54 @@ function createPostgresStore() {
         input.maintainx_wo_label || null,
         input.created_by,
       ];
+      const customerName = input.customer_name ? String(input.customer_name).slice(0, 180) : null;
+      const locationLabel = input.location_label ? String(input.location_label).slice(0, 180) : null;
+      const requiresAck = !!(input.requires_ack || input.follow_up);
+      const shiftPeriod = input.shift_period === 'Day' || input.shift_period === 'Night' ? input.shift_period : null;
       let r;
       try {
         r = await c.query(
           `INSERT INTO cr_shift_logs (
             id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
             follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by,
-            customer_name, location_label
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+            customer_name, location_label, requires_ack, shift_period, start_time, end_time
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
           [
             ...baseParams,
-            input.customer_name ? String(input.customer_name).slice(0, 180) : null,
-            input.location_label ? String(input.location_label).slice(0, 180) : null,
+            customerName,
+            locationLabel,
+            requiresAck,
+            shiftPeriod,
+            input.start_time || null,
+            input.end_time || null,
           ]
         );
       } catch (err) {
-        // Pre-023 schemas lack customer_name/location_label; keep inserts working.
-        if (!String(err && err.message).includes('customer_name') && !String(err && err.code).includes('42703')) {
+        // Older schemas may lack parity columns; degrade gracefully.
+        if (!String(err && err.code).includes('42703') && !/requires_ack|customer_name|shift_period|start_time/i.test(String(err && err.message))) {
           throw err;
         }
-        r = await c.query(
-          `INSERT INTO cr_shift_logs (
-            id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
-            follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-          baseParams
-        );
+        try {
+          r = await c.query(
+            `INSERT INTO cr_shift_logs (
+              id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
+              follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by,
+              customer_name, location_label
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+            [...baseParams, customerName, locationLabel]
+          );
+        } catch (err2) {
+          if (!String(err2 && err2.code).includes('42703') && !String(err2 && err2.message).includes('customer_name')) {
+            throw err2;
+          }
+          r = await c.query(
+            `INSERT INTO cr_shift_logs (
+              id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
+              follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+            baseParams
+          );
+        }
       }
       const row = r.rows[0];
       await c.query(
@@ -387,6 +409,14 @@ function createPostgresStore() {
     if (filters.unit_id) add('unit_id=', filters.unit_id);
     if (filters.category) add('category=', filters.category);
     if (filters.priority) add('priority=', filters.priority);
+    if (filters.customer) {
+      params.push(`%${String(filters.customer).toLowerCase()}%`);
+      clauses.push(`lower(COALESCE(customer_name,'')) LIKE $${params.length}`);
+    }
+    if (filters.location) {
+      params.push(`%${String(filters.location).toLowerCase()}%`);
+      clauses.push(`lower(COALESCE(location_label,'')) LIKE $${params.length}`);
+    }
     let where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     if (filters.ack === 'unacked') {
       where += (where ? ' AND ' : 'WHERE ') +
@@ -442,30 +472,55 @@ function createPostgresStore() {
   }
 
   async function createBoard(input) {
-    const r = await pool.query(
-      `INSERT INTO cr_board_items (
-        station_id, unit_id, title, description, category, priority, status, owner_email, target_date,
-        linked_log_id, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-      [
-        input.station_id,
-        input.unit_id || null,
-        input.title,
-        input.description || null,
-        input.category || 'Operations',
-        input.priority || 'Normal',
-        input.status || 'Open',
-        input.owner_email || null,
-        input.target_date || null,
-        input.linked_log_id || null,
-        input.maintainx_asset_id || null,
-        input.maintainx_asset_label || null,
-        input.maintainx_wo_id || null,
-        input.maintainx_wo_label || null,
-        input.created_by,
-      ]
-    );
-    return r.rows[0];
+    const affected = Array.isArray(input.affected_units)
+      ? input.affected_units
+      : String(input.affected_units || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const params = [
+      input.station_id,
+      input.unit_id || null,
+      input.title,
+      input.description || null,
+      input.category || 'Operations',
+      input.priority || 'Normal',
+      input.status || 'Open',
+      input.owner_email || null,
+      input.target_date || null,
+      input.linked_log_id || null,
+      input.maintainx_asset_id || null,
+      input.maintainx_asset_label || null,
+      input.maintainx_wo_id || null,
+      input.maintainx_wo_label || null,
+      input.created_by,
+      input.board_kind || 'operating_issue',
+      !!input.pinned,
+    ];
+    try {
+      const r = await pool.query(
+        `INSERT INTO cr_board_items (
+          station_id, unit_id, title, description, category, priority, status, owner_email, target_date,
+          linked_log_id, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label,
+          created_by, board_kind, pinned, item_type, affected_units
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb) RETURNING *`,
+        [...params, input.item_type || 'general', JSON.stringify(affected)]
+      );
+      return r.rows[0];
+    } catch (err) {
+      if (!String(err && err.code).includes('42703') && !/item_type|affected_units|board_kind|pinned/i.test(String(err && err.message))) {
+        throw err;
+      }
+      const r = await pool.query(
+        `INSERT INTO cr_board_items (
+          station_id, unit_id, title, description, category, priority, status, owner_email, target_date,
+          linked_log_id, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label,
+          created_by
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+        params.slice(0, 15)
+      );
+      return r.rows[0];
+    }
   }
 
   async function updateBoard(id, patch, actor) {
@@ -512,8 +567,16 @@ function createPostgresStore() {
       clauses.push(`status=$${params.length}`);
     }
     if (filters.open_only) clauses.push(`status<>'Resolved'`);
+    if (filters.board_kind) {
+      params.push(filters.board_kind);
+      clauses.push(`board_kind=$${params.length}`);
+    }
+    if (filters.pinned === true || filters.pinned === 'true') clauses.push(`pinned=true`);
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    return (await pool.query(`SELECT * FROM cr_board_items ${where} ORDER BY created_at DESC LIMIT 500`, params)).rows;
+    return (await pool.query(
+      `SELECT * FROM cr_board_items ${where} ORDER BY pinned DESC, created_at DESC LIMIT 500`,
+      params
+    )).rows;
   }
 
   async function createTask(input) {
@@ -596,17 +659,48 @@ function createPostgresStore() {
     return r.rows[0] || null;
   }
 
-  async function createHandover({ outgoing_shift_id, incoming_shift_id, station_id, outgoing_note, outgoing_by }) {
+  async function createHandover({
+    outgoing_shift_id,
+    incoming_shift_id,
+    station_id,
+    outgoing_note,
+    outgoing_by,
+    departing_operator_email = null,
+    incoming_operator_email = null,
+    shift_label = null,
+    sections = null,
+  }) {
     const logs = (await pool.query(`SELECT * FROM cr_shift_logs WHERE shift_id=$1`, [outgoing_shift_id])).rows;
     const board = (await pool.query(`SELECT * FROM cr_board_items WHERE station_id=$1`, [station_id])).rows;
     const tasks = (await pool.query(`SELECT * FROM cr_tasks WHERE station_id=$1`, [station_id])).rows;
     const payload = buildHandoverPayload({ logs, board, tasks });
     const r = await pool.query(
-      `INSERT INTO cr_handovers (outgoing_shift_id, incoming_shift_id, station_id, outgoing_note, outgoing_by, payload)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *`,
-      [outgoing_shift_id, incoming_shift_id || null, station_id, outgoing_note || null, outgoing_by, JSON.stringify(payload)]
+      `INSERT INTO cr_handovers (
+         outgoing_shift_id, incoming_shift_id, station_id, outgoing_note, outgoing_by, payload,
+         departing_operator_email, incoming_operator_email, shift_label
+       ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) RETURNING *`,
+      [
+        outgoing_shift_id,
+        incoming_shift_id || null,
+        station_id,
+        outgoing_note || null,
+        outgoing_by,
+        JSON.stringify(payload),
+        departing_operator_email || null,
+        incoming_operator_email || null,
+        shift_label || null,
+      ]
     );
-    return r.rows[0];
+    const handover = r.rows[0];
+    if (sections && typeof sections === 'object') {
+      try {
+        const parity = require('./parity');
+        await parity.saveHandoverSections(handover.id, station_id, sections);
+      } catch {
+        // Sections table may not exist until migration 026 is applied.
+      }
+    }
+    return handover;
   }
 
   async function ackHandover(id, userEmail) {
