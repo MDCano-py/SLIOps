@@ -3,7 +3,8 @@
 **Source of truth for IDs:** [`SLIOps-33fb7ad-Source-Audit.md`](./SLIOps-33fb7ad-Source-Audit.md)  
 **Hardening prompt:** [`SLIOps-Consolidated-Cursor-Hardening-Prompt.md`](./SLIOps-Consolidated-Cursor-Hardening-Prompt.md)  
 **Branch tip before this pass:** `f9ef17583eb53f5492b072be014f32fff865acf4`  
-**Evidence SHA clarification:** earlier release evidence cited `a4020a78…` — that SHA is **not** an ancestor of `f9ef175` (stale evidence from an amended tip). Use git HEAD after this commit as the implementation SHA.
+**Implementation SHA:** `7181b15177e820d8d7ba21e8805b85572f8745fb`  
+**Evidence SHA clarification:** earlier release evidence cited `a4020a78…` — that SHA is **not** an ancestor of `f9ef175` (stale evidence from an amended tip).
 
 **Supplemental (non-canonical) register:** [`A01_A42_DISPOSITION_REGISTER.md`](./A01_A42_DISPOSITION_REGISTER.md) — reconstructed identifiers; preserved for vendor-portal findings only. Do not treat its A01–A42 labels as the original audit.
 
