@@ -94,21 +94,62 @@
    if($('opsPortalRoleEmployee'))$('opsPortalRoleEmployee').innerHTML=opt;
   }catch(_){/* directory optional */}
  }
+ let mappingQueue=[];
+ function renderFlags(flags){return (flags||[]).map(f=>`<span class="wos-cr-pill" title="${esc(f.message)}">${esc(f.severity)} · ${esc(f.code)}</span>`).join(' ');}
  async function searchMxLocations(){
   const q=$('opsMxLocSearch')?.value||'';const unmapped=$('opsMxLocUnmapped')?.checked?'true':'false';
   const locs=await mxApi('/locations','GET',null,{q:q||undefined,unmapped,limit:80});
-  $('opsMxLocations').innerHTML=locs.locations?.length?locs.locations.map(l=>`<div class="wos-ops-item"><div><strong>${esc(l.name)}</strong><div class="wos-ops-muted">${esc(l.mx_location_id)}${l.parent_mx_location_id?' · parent '+esc(l.parent_mx_location_id):''}</div></div><button type="button" data-mx-loc="${esc(l.mx_location_id)}" data-mx-name="${esc(l.name)}">Select</button></div>`).join(''):'<p class="wos-ops-muted">No locations match.</p>';
+  $('opsMxLocations').innerHTML=locs.locations?.length?locs.locations.map(l=>`<div class="wos-ops-item"><div><strong>${esc(l.name)}</strong><div class="wos-ops-muted">${esc(l.mx_location_id)}${l.parent_mx_location_id?' · parent '+esc(l.parent_mx_location_id):''}${l.mappings?.length?' · mapped':''}</div></div><button type="button" data-mx-loc="${esc(l.mx_location_id)}" data-mx-name="${esc(l.name)}">Select</button></div>`).join(''):'<p class="wos-ops-muted">No locations match.</p>';
  }
  async function searchMxAssets(){
   const q=$('opsMxAssetSearch')?.value||'';const loc=$('opsMxAssetLocFilter')?.value||undefined;
-  const assets=await mxApi('/assets','GET',null,{q:q||undefined,location_id:loc,limit:80});
-  $('opsMxAssets').innerHTML=assets.assets?.length?assets.assets.map(a=>`<div class="wos-ops-item"><div><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${esc(a.mx_asset_id)}${a.parent_mx_asset_id?' · parent '+esc(a.parent_mx_asset_id):''}${a.mx_location_id?' · loc '+esc(a.mx_location_id):''}</div></div><button type="button" data-mx-asset="${esc(a.mx_asset_id)}" data-mx-name="${esc(a.name)}" data-mx-loc="${esc(a.mx_location_id||'')}">Select</button></div>`).join(''):'<p class="wos-ops-muted">No assets match.</p>';
+  const roots=$('opsMxAssetRootsOnly')?.checked?'true':'false';
+  const unmapped=$('opsMxAssetUnmapped')?.checked?'true':'false';
+  const assets=await mxApi('/assets','GET',null,{q:q||undefined,location_id:loc,roots_only:roots,unmapped,include_child_count:'true',limit:80});
+  $('opsMxAssets').innerHTML=assets.assets?.length?assets.assets.map(a=>{const rev=a.review?.flags||[];const kids=a.child_count!=null?` · ${a.child_count} children`:'';
+   return `<div class="wos-ops-item"><div><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${esc(a.mx_asset_id)}${a.parent_mx_asset_id?' · parent '+esc(a.parent_mx_asset_id):' · root'}${kids}${a.mx_location_id?' · loc '+esc(a.mx_location_id):''}</div>${renderFlags(rev)}</div><div class="wos-ops-row"><button type="button" data-mx-asset="${esc(a.mx_asset_id)}" data-mx-name="${esc(a.name)}" data-mx-loc="${esc(a.mx_location_id||'')}" data-mx-children="${esc(a.child_count??'')}">Select</button><button type="button" data-mx-children-of="${esc(a.mx_asset_id)}">Show children</button></div></div>`;}).join(''):'<p class="wos-ops-muted">No assets match. Synced inventory must be searched; only approved units appear in Control Room.</p>';
+  if($('opsMxAssetChildren')){$('opsMxAssetChildren').hidden=true;$('opsMxAssetChildren').innerHTML='';}
+ }
+ async function showAssetChildren(parentId){
+  const assets=await mxApi('/assets','GET',null,{parent_id:parentId,include_child_count:'true',limit:100});
+  const panel=$('opsMxAssetChildren');if(!panel)return;panel.hidden=false;
+  panel.innerHTML=`<p class="wos-ops-muted">Children of ${esc(parentId)} — equipment only; do not map these as WOS units.</p>`+(assets.assets?.length?assets.assets.map(a=>`<div class="wos-ops-item"><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${esc(a.mx_asset_id)} · component</div>${renderFlags(a.review?.flags)}</div>`).join(''):'<p class="wos-ops-muted">No child assets.</p>');
+ }
+ async function loadApprovedMappings(stationId){
+  const host=$('opsMxApprovedMappings');if(!host)return;
+  if(!stationId){host.textContent='Select a station to review approved location and unit mappings. Synced inventory is not operational until approved.';return;}
+  const r=await mxApi(`/stations/${stationId}/mappings`);
+  const locs=(r.location_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>Location ${esc(m.mx_location_name||m.mx_location_id)}</strong> · ${esc(m.status)} · ${esc(m.mapping_role)}</div>`).join('')||'<p class="wos-ops-muted">No approved locations.</p>';
+  const units=(r.unit_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>Unit ${esc(m.unit_name||m.unit_key||m.unit_id)}</strong> · asset ${esc(m.mx_asset_name||m.mx_asset_id)} · ${esc(m.status)} · ${esc(m.mapping_role)}${m.inherit_descendants?' · inherits equipment':''}</div>`).join('')||'<p class="wos-ops-muted">No approved production units yet.</p>';
+  host.innerHTML=`<p class="wos-ops-muted">Approved operational mappings (distinct from raw synced inventory):</p>${locs}${units}`;
+ }
+ async function reviewSelection(kind){
+  const stationId=$('opsSetupStationSelect')?.value||undefined;
+  const q=kind==='station'
+    ?{kind:'station',mx_location_id:$('opsMxMapLocationId').value,station_id:stationId}
+    :{kind:'unit',mx_asset_id:$('opsMxMapAssetId').value,station_id:stationId,mapping_role:$('opsMxMapUnitRole')?.value||'production_unit'};
+  if(kind==='station'&&!q.mx_location_id)throw Error('Select a location first');
+  if(kind==='unit'&&!q.mx_asset_id)throw Error('Select an asset first');
+  const r=await mxApi('/mappings/review','GET',null,q);
+  const flags=r.review?.flags||r.blocking_flags||[];
+  const block=!(r.can_approve);
+  $('opsMxReviewPanel').innerHTML=`<p><strong>Review ${esc(r.kind)}</strong> · ${esc(r.record?.name||'')}</p>
+    <p class="wos-ops-muted">${r.auto_activate===false?'Suggestions never auto-approve. ':''}${r.creates_cr_units_for_children===false?'Children stay equipment. ':''}${r.child_count!=null?r.child_count+' direct children. ':''}${r.location_aligned===false?'Location not approved for station. ':''}${r.existing_mapping||r.existing_mappings?.length?'Existing mapping found — approve will reuse it. ':''}</p>
+    <div>${renderFlags(flags)||'<span class="wos-ops-muted">No review flags.</span>'}</div>
+    <p class="${block?'wos-ops-error':'wos-ops-muted'}">${block?'Blocking flags present — adjust selection before approval.':'Ready for administrator approval.'}</p>`;
+  return r;
+ }
+ function renderMappingQueue(){
+  const box=$('opsMxMappingQueue');const list=$('opsMxMappingQueueList');if(!box||!list)return;
+  box.hidden=!mappingQueue.length;
+  list.innerHTML=mappingQueue.map((item,i)=>`<div class="wos-ops-item"><strong>${esc(item.kind)}</strong> · ${esc(item.label)}<button type="button" data-queue-remove="${i}">Remove</button></div>`).join('');
  }
  async function loadSetupUnitsForStation(stationId){
   if(!stationId){if($('opsSetupUnitSelect'))$('opsSetupUnitSelect').innerHTML='<option value="">Create new unit</option>';return;}
   try{const u=await api('/units','GET',null,{station_id:stationId});const units=u.units||[];
    if($('opsSetupUnitSelect'))$('opsSetupUnitSelect').innerHTML='<option value="">Create new unit</option>'+units.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   }catch(_){if($('opsSetupUnitSelect'))$('opsSetupUnitSelect').innerHTML='<option value="">Create new unit</option>';}
+  await loadApprovedMappings(stationId);
  }
  async function loadSetup(){const [status,stations,cats]=await Promise.all([api('/readiness'),api('/stations'),api('/categories')]);
  $('opsSetupReadiness').textContent=status.ready?'Ready':(status.blockers||[]).join(' • ')||'Configure stations.';
@@ -162,14 +203,20 @@
  $('opsSetupStationSelect')?.addEventListener('change',()=>{const id=$('opsSetupStationSelect').value;$('opsMxMapStationId').value=id||'';$('opsMxMapUnitStation').value=id||'';$('opsUnitStation').value=id||'';if($('opsUnitStationSelect'))$('opsUnitStationSelect').value=id||'';safely(()=>loadSetupUnitsForStation(id));});
  $('opsUnitStationSelect')?.addEventListener('change',()=>{$('opsUnitStation').value=$('opsUnitStationSelect').value||'';});
  $('opsSetupUnitSelect')?.addEventListener('change',()=>{$('opsMxMapUnitId').value=$('opsSetupUnitSelect').value||'';});
- $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if($('opsMxMapLocationLabel'))$('opsMxMapLocationLabel').value=b.dataset.mxName||b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);if($('opsMxAssetLocFilter'))$('opsMxAssetLocFilter').value=b.dataset.mxLoc;});
- $('opsMxAssets')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-asset]');if(!b)return;$('opsMxMapAssetId').value=b.dataset.mxAsset;if($('opsMxMapAssetLabel'))$('opsMxMapAssetLabel').value=b.dataset.mxName||b.dataset.mxAsset;if(!$('opsMxMapUnitName').value)$('opsMxMapUnitName').value=b.dataset.mxName||'';if(!$('opsMxMapUnitKey').value)$('opsMxMapUnitKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);});
+ $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if($('opsMxMapLocationLabel'))$('opsMxMapLocationLabel').value=b.dataset.mxName||b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);if($('opsMxAssetLocFilter'))$('opsMxAssetLocFilter').value=b.dataset.mxLoc;safely(searchMxAssets);});
+ $('opsMxAssets')?.addEventListener('click',e=>{
+  const kids=e.target.closest('[data-mx-children-of]');if(kids){safely(()=>showAssetChildren(kids.dataset.mxChildrenOf));return;}
+  const b=e.target.closest('[data-mx-asset]');if(!b)return;$('opsMxMapAssetId').value=b.dataset.mxAsset;if($('opsMxMapAssetLabel'))$('opsMxMapAssetLabel').value=b.dataset.mxName||b.dataset.mxAsset;if(!$('opsMxMapUnitName').value)$('opsMxMapUnitName').value=b.dataset.mxName||'';if(!$('opsMxMapUnitKey').value)$('opsMxMapUnitKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);safely(()=>reviewSelection('unit'));
+ });
  $('opsMxSuggestionsResults')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if($('opsMxMapLocationLabel'))$('opsMxMapLocationLabel').value=b.dataset.mxName||'';$('opsMxMapStationName').value=b.dataset.mxName||'';$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);});
+ $('opsMxReviewLocationBtn')?.addEventListener('click',()=>safely(()=>reviewSelection('station')));
+ $('opsMxReviewAssetBtn')?.addEventListener('click',()=>safely(()=>reviewSelection('unit')));
  $('opsMxMapStationForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{
+  const review=await reviewSelection('station');if(!review.can_approve)throw Error('Resolve blocking review flags before approval');
   const body={mx_location_id:$('opsMxMapLocationId').value,station_id:$('opsSetupStationSelect')?.value||$('opsMxMapStationId').value||undefined,classification_source:'manual'};
   if(!body.mx_location_id)throw Error('Select a MaintainX location');
-  if(!body.station_id){if(!$('opsMxMapStationKey').value||!$('opsMxMapStationName').value)throw Error('Select a station or enter a new station name and key');body.create_station={key:$('opsMxMapStationKey').value,name:$('opsMxMapStationName').value};}
-  await mxApi('/mappings/stations','POST',body);await loadSetup();message('Location mapped.');});});
+  if(!body.station_id){if(!$('opsMxMapStationKey').value||!$('opsMxMapStationName').value)throw Error('Select a station or enter a new station name and key');body.create_station={key:$('opsMxMapStationKey').value,name:$('opsMxMapStationName').value,reuse_if_exists:true};}
+  await mxApi('/mappings/stations','POST',body);await loadSetup();if(w.HubControlRoomUnified?.refresh)await w.HubControlRoomUnified.refresh();message('Location mapped.');});});
  async function previewMxDescendants(){
   const assetId=$('opsMxMapAssetId')?.value?.trim();if(!assetId)throw Error('Select a production unit asset first');
   const stationId=$('opsSetupStationSelect')?.value||$('opsMxMapUnitStation')?.value||undefined;
@@ -180,15 +227,35 @@
   message('Equipment preview ready');
  }
  $('opsMxPreviewDescendants')?.addEventListener('click',()=>safely(previewMxDescendants));
+ $('opsMxQueueUnitBtn')?.addEventListener('click',()=>safely(async()=>{
+  const review=await reviewSelection('unit');if(!review.can_approve)throw Error('Cannot queue a blocked mapping');
+  const stationId=$('opsSetupStationSelect')?.value;if(!stationId)throw Error('Select a station');
+  const unitId=$('opsSetupUnitSelect')?.value||undefined;
+  const item={kind:'unit',label:$('opsMxMapAssetLabel')?.value||$('opsMxMapAssetId').value,mx_asset_id:$('opsMxMapAssetId').value,station_id:stationId,unit_id:unitId||undefined,mapping_role:$('opsMxMapUnitRole')?.value||'production_unit',inherit_descendants:true,allow_unmatched_location:!!$('opsMxAllowUnmatchedLoc')?.checked};
+  if(!item.unit_id)item.create_unit={station_id:stationId,key:$('opsMxMapUnitKey').value,name:$('opsMxMapUnitName').value,reuse_if_exists:true};
+  if(mappingQueue.some(x=>x.mx_asset_id===item.mx_asset_id))throw Error('Asset already in queue');
+  mappingQueue.push(item);renderMappingQueue();message('Added to review queue');
+ }));
+ $('opsMxMappingQueueList')?.addEventListener('click',e=>{const b=e.target.closest('[data-queue-remove]');if(!b)return;mappingQueue.splice(Number(b.dataset.queueRemove),1);renderMappingQueue();});
+ $('opsMxClearQueueBtn')?.addEventListener('click',()=>{mappingQueue=[];renderMappingQueue();if($('opsMxBatchResults'))$('opsMxBatchResults').textContent='';});
+ $('opsMxApproveQueueBtn')?.addEventListener('click',()=>safely(async()=>{
+  if(!mappingQueue.length)throw Error('Queue is empty');
+  const result=await mxApi('/mappings/batch','POST',{items:mappingQueue});
+  $('opsMxBatchResults').innerHTML=`<p><strong>${result.ok?'All succeeded':'Partial/failed batch'}</strong> · ${result.succeeded} ok · ${result.failed} failed</p>`+(result.results||[]).map(r=>`<div class="wos-ops-item">${r.ok?'OK':'FAIL'} #${r.index+1} ${esc(r.kind)} ${esc(r.error?.message||r.result?.mapping?.mx_asset_id||'')}</div>`).join('');
+  if(result.ok){mappingQueue=[];renderMappingQueue();}
+  await loadSetup();if(w.HubControlRoomUnified?.refresh)await w.HubControlRoomUnified.refresh();
+  message(result.ok?'Queued mappings approved.':'Batch finished with failures — review results.');
+ }));
  $('opsMxMapUnitForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{
+  const review=await reviewSelection('unit');if(!review.can_approve)throw Error('Resolve blocking review flags before approval');
   const stationId=$('opsSetupStationSelect')?.value||$('opsMxMapUnitStation').value;
   const unitId=$('opsSetupUnitSelect')?.value||$('opsMxMapUnitId').value||undefined;
-  const body={mx_asset_id:$('opsMxMapAssetId').value,unit_id:unitId||undefined,mapping_role:$('opsMxMapUnitRole')?.value||'production_unit',inherit_descendants:($('opsMxMapUnitRole')?.value||'production_unit')==='production_unit',classification_source:'manual'};
+  const body={mx_asset_id:$('opsMxMapAssetId').value,unit_id:unitId||undefined,station_id:stationId||undefined,mapping_role:$('opsMxMapUnitRole')?.value||'production_unit',inherit_descendants:($('opsMxMapUnitRole')?.value||'production_unit')==='production_unit',classification_source:'manual',allow_unmatched_location:!!$('opsMxAllowUnmatchedLoc')?.checked};
   if(!body.mx_asset_id)throw Error('Select a MaintainX asset');
-  if(!body.unit_id){if(!stationId)throw Error('Select a station');body.create_unit={station_id:stationId,key:$('opsMxMapUnitKey').value,name:$('opsMxMapUnitName').value};if(!body.create_unit.key||!body.create_unit.name)throw Error('Enter unit key and name');}
-  const result=await mxApi('/mappings/units','POST',body);await loadSetup();
-  const preview=result.descendant_preview;if(preview&&$('opsMxDescendantPreview')){const c=preview.counts||{};$('opsMxDescendantPreview').innerHTML=`<p>Approved. ${c.accessible||0} accessible (${c.inherited||0} inherited).</p>`;}
-  message('Unit mapped'+(preview?.counts?.inherited?` · ${preview.counts.inherited} equipment inherited`:'')+'.');
+  if(!body.unit_id){if(!stationId)throw Error('Select a station');body.create_unit={station_id:stationId,key:$('opsMxMapUnitKey').value,name:$('opsMxMapUnitName').value,reuse_if_exists:true};if(!body.create_unit.key||!body.create_unit.name)throw Error('Enter unit key and name');}
+  const result=await mxApi('/mappings/units','POST',body);await loadSetup();if(w.HubControlRoomUnified?.refresh)await w.HubControlRoomUnified.refresh();
+  const preview=result.descendant_preview;if(preview&&$('opsMxDescendantPreview')){const c=preview.counts||{};$('opsMxDescendantPreview').innerHTML=`<p>${result.reused?'Already mapped — reused.':'Approved.'} ${c.accessible||0} accessible (${c.inherited||0} inherited).</p>`;}
+  message((result.reused?'Mapping reused':'Unit mapped')+(preview?.counts?.inherited?` · ${preview.counts.inherited} equipment inherited`:'')+'.');
  });});
  $('opsStationForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{await api('/stations','POST',{key:$('opsStationKey').value,name:$('opsStationName').value});await loadSetup();message('Station saved.');});});
  $('opsSetupRosterForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{

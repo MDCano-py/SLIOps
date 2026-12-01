@@ -112,8 +112,11 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
       const rows = await mapping.listMirroredAssets({
         q: q.q || q.search || null,
         mxLocationId: q.location_id || null,
+        parentMxAssetId: q.parent_id || null,
+        rootsOnly: q.roots_only === 'true',
         unmappedOnly: q.unmapped === 'true',
         includeMissing: q.include_missing === 'true',
+        includeChildCount: q.include_child_count !== 'false',
         limit: q.limit,
         offset: q.offset,
       });
@@ -126,6 +129,26 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
       return respond(res, 200, await mapping.previewSuggestions({
         limit: q.limit ? Number(q.limit) : 100,
       }));
+    }
+
+    if (rest === '/mappings/review' && method === 'GET') {
+      const denied = requireAdmin(ctx, res);
+      if (denied) return true;
+      const review = await mapping.reviewProposedMapping({
+        kind: q.kind || (q.mx_asset_id ? 'unit' : 'station'),
+        mxLocationId: q.mx_location_id || null,
+        mxAssetId: q.mx_asset_id || null,
+        stationId: q.station_id || null,
+        mappingRole: q.mapping_role || null,
+      });
+      return respond(res, 200, review);
+    }
+
+    const stationMaps = rest.match(/^\/stations\/([0-9a-f-]{36})\/mappings$/i);
+    if (stationMaps && method === 'GET') {
+      const denied = requireRead(ctx, res);
+      if (denied) return true;
+      return respond(res, 200, await mapping.listStationMappings(stationMaps[1]));
     }
 
     if (rest === '/mappings/stations' && method === 'POST') {
@@ -179,6 +202,8 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
         actorEmail: ctx.actorEmail,
         createUnit: body.create_unit || null,
         inheritDescendants: body.inherit_descendants !== false,
+        allowUnmatchedLocation: !!body.allow_unmatched_location,
+        allowChildAsUnit: !!body.allow_child_as_unit,
       });
       recordSecurityAudit('maintainx.unit_mapping_approved', {
         actor: ctx.actorEmail,
@@ -186,8 +211,26 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
         mx_asset_id: result.mapping.mx_asset_id,
         inherit_descendants: result.mapping.inherit_descendants !== false,
         descendant_count: result.descendant_preview?.counts?.inherited || 0,
+        reused: !!result.reused,
       });
-      return respond(res, 201, result);
+      return respond(res, result.reused ? 200 : 201, result);
+    }
+
+    if (rest === '/mappings/batch' && method === 'POST') {
+      const denied = requireAdmin(ctx, res);
+      if (denied) return true;
+      const body = parseBody(req);
+      const result = await mapping.approveMappingsBatch({
+        items: body.items || [],
+        actorEmail: ctx.actorEmail,
+      });
+      recordSecurityAudit('maintainx.mappings_batch', {
+        actor: ctx.actorEmail,
+        ok: result.ok,
+        succeeded: result.succeeded,
+        failed: result.failed,
+      });
+      return respond(res, result.ok ? 200 : 207, result);
     }
 
     if (rest === '/exclusions' && method === 'POST') {

@@ -9498,6 +9498,8 @@
     <label>Station name<input id="opsStationName" required></label>
     <button type="submit">Create station</button>
    </form>
+   <h4 style="margin-top:16px">Approved mappings for station</h4>
+   <div id="opsMxApprovedMappings" class="wos-ops-muted">Select a station to review approved location and unit mappings. Synced inventory is not operational until approved.</div>
    <h4 style="margin-top:16px">Locations</h4>
    <div class="wos-ops-row"><label>Search locations<input type="search" id="opsMxLocSearch" placeholder="Colorado 2"></label><button type="button" id="opsMxLocSearchBtn">Search</button><label><input type="checkbox" id="opsMxLocUnmapped" checked> Unmapped only</label></div>
    <div id="opsMxLocations" class="wos-ops-browse"></div>
@@ -9507,11 +9509,14 @@
     <label>Selected location<input id="opsMxMapLocationLabel" readonly placeholder="Pick a location above"></label>
     <label>Or new station key<input id="opsMxMapStationKey" placeholder="optional if creating"></label>
     <label>New station name<input id="opsMxMapStationName"></label>
+    <button type="button" id="opsMxReviewLocationBtn">Review</button>
     <button type="submit">Approve location mapping</button>
    </form>
    <h4 style="margin-top:16px">Production units</h4>
-   <div class="wos-ops-row"><label>Search assets<input type="search" id="opsMxAssetSearch" placeholder="GS290020"></label><button type="button" id="opsMxAssetSearchBtn">Search</button><label>At location<input id="opsMxAssetLocFilter" placeholder="MX location id (optional)"></label></div>
+   <p class="wos-ops-muted">Choose root production assets (for example Colorado 2 • GS290020). Children stay equipment under that unit — do not create a unit per instrument.</p>
+   <div class="wos-ops-row"><label>Search assets<input type="search" id="opsMxAssetSearch" placeholder="GS290020"></label><button type="button" id="opsMxAssetSearchBtn">Search</button><label>At location<input id="opsMxAssetLocFilter" placeholder="From selected location"></label><label><input type="checkbox" id="opsMxAssetRootsOnly" checked> Roots only</label><label><input type="checkbox" id="opsMxAssetUnmapped" checked> Unmapped only</label></div>
    <div id="opsMxAssets" class="wos-ops-browse"></div>
+   <div id="opsMxAssetChildren" class="wos-ops-browse" hidden></div>
    <form id="opsMxMapUnitForm" class="wos-ops-row" style="margin-top:8px">
     <input type="hidden" id="opsMxMapAssetId" required>
     <input type="hidden" id="opsMxMapUnitId">
@@ -9521,10 +9526,20 @@
     <label>New unit key<input id="opsMxMapUnitKey" placeholder="gs290020"></label>
     <label>New unit name<input id="opsMxMapUnitName"></label>
     <label>Role<select id="opsMxMapUnitRole"><option value="production_unit">Production unit (inherit equipment)</option><option value="equipment_component">Equipment override</option><option value="other">Other</option></select></label>
+    <label><input type="checkbox" id="opsMxAllowUnmatchedLoc"> Allow location mismatch</label>
+    <button type="button" id="opsMxReviewAssetBtn">Review</button>
     <button type="button" id="opsMxPreviewDescendants">Preview equipment</button>
+    <button type="button" id="opsMxQueueUnitBtn">Add to review queue</button>
     <button type="submit">Approve unit mapping</button>
    </form>
+   <div id="opsMxReviewPanel" class="wos-ops-muted" style="margin-top:8px"></div>
    <div id="opsMxDescendantPreview" class="wos-ops-muted" style="margin-top:8px"></div>
+   <div id="opsMxMappingQueue" class="wos-ops-card" style="margin-top:12px" hidden>
+    <h4 style="margin:0 0 8px">Review queue</h4>
+    <div id="opsMxMappingQueueList"></div>
+    <div class="wos-ops-row" style="margin-top:8px"><button type="button" id="opsMxApproveQueueBtn">Approve queued mappings</button><button type="button" id="opsMxClearQueueBtn">Clear queue</button></div>
+    <div id="opsMxBatchResults" class="wos-ops-muted"></div>
+   </div>
    <div id="opsMxSuggestionsResults"></div>
    <h4 style="margin-top:16px">Station roster</h4>
    <form id="opsSetupRosterForm" class="wos-ops-row">

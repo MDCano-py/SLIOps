@@ -108,13 +108,38 @@
     if (hoBtn) hoBtn.disabled = !shift;
     const qe = byId('crQuickSubmit');
     if (qe) qe.disabled = !shift;
+    const bootstrap = current.needs_bootstrap || !(meta.stations || []).length;
+    const noUnits = stationId && !(meta.units || []).length;
     note(
-      current.needs_bootstrap
-        ? 'Configure stations.'
-        : !shift
-          ? 'No current shift. A scheduler or supervisor must start one.'
-          : 'Active shift ' + format(shift.starts_at) + ' to ' + format(shift.ends_at)
+      bootstrap
+        ? 'Configure stations in Station Setup. Synced MaintainX inventory is not operational until approved.'
+        : noUnits
+          ? 'This station has no approved production units yet. Open Station Setup to map a production asset (children stay equipment).'
+          : !shift
+            ? 'No current shift. A scheduler or supervisor must start one.'
+            : 'Active shift ' + format(shift.starts_at) + ' to ' + format(shift.ends_at)
     );
+    let setupHint = byId('crSetupHint');
+    if (!setupHint) {
+      const head = byId('crStation')?.closest('.wos-ops-card') || byId('crStation')?.parentElement;
+      if (head) {
+        setupHint = document.createElement('p');
+        setupHint.id = 'crSetupHint';
+        setupHint.className = 'wos-ops-muted';
+        head.appendChild(setupHint);
+      }
+    }
+    if (setupHint) {
+      if (bootstrap || noUnits) {
+        setupHint.innerHTML =
+          '<button type="button" class="wos-cr-small-btn" id="crOpenStationSetup">Open Station Setup</button>';
+        byId('crOpenStationSetup')?.addEventListener('click', () => {
+          global.HubUnifiedOperations?.tab('setup');
+        });
+      } else {
+        setupHint.textContent = '';
+      }
+    }
   }
 
   function buildQuickEntryGrid() {
@@ -174,7 +199,11 @@
         a.access_source === 'inherited' ? ' · via parent' : ''
       }${a.criticality_id ? ' · crit ' + a.criticality_id : ''}`,
     }));
-    select('crLogAsset', assets, 'No mapped asset');
+    select(
+      'crLogAsset',
+      assets,
+      assets.length ? 'No mapped asset' : 'No approved equipment — map a production unit in Station Setup'
+    );
   }
 
   async function loadMeta() {

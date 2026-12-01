@@ -101,6 +101,124 @@ function looksLikeTruckOrFleet(name) {
   return /\bTRK\b|\bTRUCK\b|\bFLEET\b|\bVEHICLE\b|\bTRAILER\b|\bI&E\b/.test(n);
 }
 
+function looksLikeWarehouseOrSupport(name) {
+  const n = String(name || '').toUpperCase();
+  return /\bWAREHOUSE\b|\bYARD\b|\bSHOP\b|\bOFFICE\b|\bSUPPORT\b|\bLAYDOWN\b|\bSTAGING\b/.test(n);
+}
+
+function looksLikeTraining(name) {
+  const n = String(name || '').toUpperCase();
+  return /\bTRAIN(ING)?\b|\bSIMULATOR\b|\bDEMO\b|\bSANDBOX\b/.test(n);
+}
+
+function looksLikeInactive(name) {
+  const n = String(name || '').toUpperCase();
+  return /\bINACTIVE\b|\bDECOM\b|\bABANDON\b|\bIDLE\b|\bOUT OF SERVICE\b|\bOOS\b/.test(n);
+}
+
+/**
+ * Review flags only — never auto-approves. Naming patterns suggest, administrators decide.
+ */
+function reviewFlagsForLocation(loc = {}) {
+  const name = loc.name || loc.mx_location_id || '';
+  const parentId = asId(loc.parentId ?? loc.parent_mx_location_id);
+  const flags = [];
+  if (looksLikeTruckOrFleet(name)) {
+    flags.push({
+      code: 'fleet_or_mobile',
+      severity: 'exclude_review',
+      message: 'Name resembles fleet/mobile inventory — review before treating as an operating station.',
+    });
+  }
+  if (looksLikeWarehouseOrSupport(name)) {
+    flags.push({
+      code: 'warehouse_or_support',
+      severity: 'review',
+      message: 'Name resembles warehouse/support inventory — may not be an operating station.',
+    });
+  }
+  if (looksLikeTraining(name)) {
+    flags.push({
+      code: 'training_inventory',
+      severity: 'review',
+      message: 'Name resembles training inventory — keep out of production stations unless intentional.',
+    });
+  }
+  if (looksLikeInactive(name)) {
+    flags.push({
+      code: 'inactive_signal',
+      severity: 'review',
+      message: 'Name suggests inactive/decommissioned inventory.',
+    });
+  }
+  if (parentId) {
+    flags.push({
+      code: 'nested_location',
+      severity: 'info',
+      message: 'Nested location — confirm whether the parent or this node is the operating station.',
+    });
+  } else {
+    flags.push({
+      code: 'root_location',
+      severity: 'info',
+      message: 'Root location — often a customer/organization, not automatically an operating station.',
+    });
+  }
+  return {
+    mx_location_id: asId(loc.id ?? loc.mx_location_id),
+    name,
+    flags,
+    auto_activate: false,
+  };
+}
+
+function reviewFlagsForAsset(asset = {}, { childCount = null } = {}) {
+  const name = asset.name || asset.mx_asset_id || '';
+  const parentId = asId(asset.parentId ?? asset.parent_mx_asset_id);
+  const flags = [];
+  if (parentId) {
+    flags.push({
+      code: 'equipment_component',
+      severity: 'block_as_unit',
+      message: 'Has a parent asset — treat as equipment under the production unit, not a separate WOS unit.',
+    });
+  } else {
+    flags.push({
+      code: 'root_asset_candidate',
+      severity: 'info',
+      message: 'Root asset — candidate production unit after administrator review (not automatic).',
+    });
+  }
+  if (childCount === 0) {
+    flags.push({
+      code: 'no_children',
+      severity: 'info',
+      message: 'No child assets — still a valid production-unit candidate; do not exclude solely for missing children.',
+    });
+  } else if (childCount > 0) {
+    flags.push({
+      code: 'has_descendants',
+      severity: 'info',
+      message: `${childCount} direct child asset(s) will remain equipment under this unit when inheritance is enabled.`,
+    });
+  }
+  if (looksLikeWarehouseOrSupport(name) || looksLikeTraining(name) || looksLikeInactive(name) || looksLikeTruckOrFleet(name)) {
+    flags.push({
+      code: 'name_pattern_review',
+      severity: 'review',
+      message: 'Name pattern suggests support, training, inactive, or mobile inventory — review before approval.',
+    });
+  }
+  return {
+    mx_asset_id: asId(asset.id ?? asset.mx_asset_id),
+    name,
+    parent_mx_asset_id: parentId,
+    child_count: childCount,
+    flags,
+    auto_activate: false,
+  };
+}
+
 /**
  * Explainable suggestions only. Never auto-approved.
  */
@@ -556,4 +674,9 @@ module.exports = {
   suggestAssetClassifications,
   analyzeInventory,
   looksLikeTruckOrFleet,
+  looksLikeWarehouseOrSupport,
+  looksLikeTraining,
+  looksLikeInactive,
+  reviewFlagsForLocation,
+  reviewFlagsForAsset,
 };
