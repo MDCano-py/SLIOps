@@ -127,19 +127,22 @@ async function processEmailDeliveryEvent(record) {
 
     const skipped = classifySkippedDelivery(result);
     if (skipped) {
-      // Disabled/missing provider: defer with long backoff to avoid tight retry loops.
-      // Missing recipient: fail without treating as sent.
+      // Disabled/missing provider: defer WITHOUT consuming attempt budget (A08).
+      // Missing recipient: fail closed without treating as sent.
       const longBackoffMs = 6 * 60 * 60 * 1000;
       if (typeof store.markEmailDeliveryFailed === 'function') {
         await store.markEmailDeliveryFailed(
           record.id,
           `${skipped.disposition}:${skipped.reason}`,
           skipped.disposition === 'deferred'
-            ? { baseBackoffMs: longBackoffMs, maxAttempts: Number(process.env.EMAIL_DELIVERY_MAX_ATTEMPTS || 8) }
+            ? { baseBackoffMs: longBackoffMs, preserveAttempts: true }
             : { maxAttempts: 1 }
         );
       }
-      await writeDeliveryAuditFromPayload(payload, 'failed', {
+      await writeDeliveryAuditFromPayload(
+        payload,
+        skipped.disposition === 'deferred' ? 'deferred' : 'failed',
+        {
         dedupe_key: payload.notification_dedupe_key,
         recipient: email.to,
         outbox_event_id: record.id,

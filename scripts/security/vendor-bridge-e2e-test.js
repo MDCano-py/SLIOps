@@ -47,7 +47,9 @@ async function main() {
     handleVendorIdentityRoute: async () => true,
   });
   assert.ok(adapter.isAllowlistedVendorPath('/vendor/auth/me'));
+  assert.ok(adapter.isAllowlistedVendorPath('/vendor/workspace/documents'));
   ok('public API adapter constructed');
+  ok('documents redeem path allowlisted');
 
   const audit = [];
   const consumer = createPrivateBridgeConsumer({

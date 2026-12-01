@@ -171,6 +171,50 @@ function getAdminPgConfig(url = process.env.DATABASE_URL) {
   };
 }
 
+/**
+ * A14: hard-fail destructive worker/outbox tests unless an isolated disposable DB is named.
+ * Accepts:
+ * - SLIOPS_TEST_DATABASE_URL / DATABASE_URL pointing at a local disposable DB name
+ *   matching /(_test|_int|wos_test|sliops_int)/i
+ * - or SLIOPS_ALLOW_DESTRUCTIVE_DB_TESTS=1 with an explicit confirmation of isolation
+ * Never allows NODE_ENV=production.
+ */
+function assertDestructiveTestDbAllowed(options = {}) {
+  const label = options.label || 'destructive database test';
+  const env = (process.env.NODE_ENV || '').toLowerCase();
+  if (env === 'production') {
+    throw new Error(`Refusing ${label}: NODE_ENV=production`);
+  }
+  const url =
+    process.env.SLIOPS_TEST_DATABASE_URL ||
+    process.env.SLIOPS_INTEGRATION_DATABASE_URL ||
+    process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(`Refusing ${label}: no DATABASE_URL / SLIOPS_TEST_DATABASE_URL`);
+  }
+  const parts = resolvePgConnectionParts(url);
+  const dbName = String(parts.database || '');
+  const disposableName = /(_test|_int|wos_test|sliops_int|dispos)/i.test(dbName);
+  const local = isLocalDatabaseUrl(url);
+  const forced =
+    String(process.env.SLIOPS_ALLOW_DESTRUCTIVE_DB_TESTS || '').toLowerCase() === '1' &&
+    String(process.env.SLIOPS_DESTRUCTIVE_DB_CONFIRM || '') === dbName;
+  if (!local) {
+    throw new Error(
+      `Refusing ${label}: host "${parts.host}" is not local. Use a disposable local PostgreSQL database.`
+    );
+  }
+  if (!disposableName && !forced) {
+    throw new Error(
+      `Refusing ${label}: database "${dbName}" is not a named disposable test DB. ` +
+        'Use a DB name containing _test/_int/wos_test/sliops_int, or set ' +
+        'SLIOPS_ALLOW_DESTRUCTIVE_DB_TESTS=1 and SLIOPS_DESTRUCTIVE_DB_CONFIRM=<exact_db_name>.'
+    );
+  }
+  process.env.DATABASE_URL = url;
+  return { url, database: dbName, host: parts.host };
+}
+
 module.exports = {
   ROOT,
   loadDbEnv,
@@ -183,6 +227,7 @@ module.exports = {
   assertPersistenceTestAllowed,
   assertLocalDemoValidationAllowed,
   assertLocalSeedAllowed,
+  assertDestructiveTestDbAllowed,
   resolvePgConnectionParts,
   buildDatabaseUrl,
   getAdminPgConfig,

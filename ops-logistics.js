@@ -1,57 +1,19 @@
-(function(){'use strict';
-const $=id=>document.getElementById(id);let sites=[],stops=[],assignments=[],version=0,published=false,validatedCsv=null,editable=false,currentWeek='';
-const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-function msg(s,error=false){$('message').textContent=s;$('message').setAttribute('role',error?'alert':'status');}
-function dateAt(s){return new Date(s+'T12:00:00Z');}
-function dayString(dt){return dt.toISOString().slice(0,10);}
-function monday(day){const d=dateAt(day);d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return dayString(d);}
-function weekDates(w){return Array.from({length:7},(_,i)=>{const d=dateAt(w);d.setUTCDate(d.getUTCDate()+i);return dayString(d)});}
-async function api(path,method='GET',data=null,query={}){
- const endpoint=new URL('./api/maintainx',location.href);endpoint.searchParams.set('path','/hub/ops-intel'+path);Object.entries(query).forEach(([k,v])=>endpoint.searchParams.set(k,v));
- const response=await fetch(endpoint,{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:data===null?undefined:JSON.stringify(data)});
- const value=await response.json().catch(()=>({error:'Invalid server response'}));if(!response.ok)throw Object.assign(new Error(value.error||`HTTP ${response.status}`),{status:response.status,code:value.code});return value;
-}
-function setWrite(enabled){editable=enabled;for(const id of ['save','publish','assignSave','assignClear','preview','import','addStop']){const el=$(id);if(el)el.disabled=!enabled||(id==='import'&&!validatedCsv)||(id==='publish'&&published)};}
-function renderSites(){const q=$('search').value.toLowerCase(),r=$('risk').value,c=$('chemical').value;const filtered=sites.filter(s=>(r==='all'||s.risk===r)&&(c==='all'||s.chemical===c)&&(s.site.toLowerCase().includes(q)||(s.customer||'').toLowerCase().includes(q)));
- $('sites').innerHTML=filtered.length?filtered.slice(0,200).map(s=>`<tr><td><b>${esc(s.site)}</b><div class="subtle">${esc(s.customer||s.state||'')}</div></td><td>${esc(s.chemical)}</td><td>${fmt(s.current_gal)} / ${fmt(s.capacity_gal)}</td><td>${fmt(s.deliverable_gal)}</td><td>${s.days_until_empty===null?'—':esc(s.days_until_empty)}</td><td><span class="badge ${esc(s.risk)}">${esc(s.risk)}</span><div class="subtle">${esc((s.reason||[]).join('; '))}</div></td></tr>`).join(''):'<tr><td colspan="6" class="empty">No matching measurements</td></tr>';
- const due=sites.filter(s=>['critical','schedule'].includes(s.risk)).length,stale=sites.filter(s=>['stale','unknown'].includes(s.risk)).length;
- $('statSites').textContent=sites.length;$('statDue').textContent=due;$('statStale').textContent=stale;
- $('sitesList').innerHTML=sites.map(s=>s.site).filter((v,i,a)=>a.indexOf(v)===i).map(s=>`<option value="${esc(s)}"></option>`).join('');
-}
-function fmt(n){return n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:1});}
-function renderWeek(){const ds=weekDates(currentWeek);const allowed=ds.slice(0,5);for(const id of ['stopDate','assignDate']){const select=$(id),previous=select.value;select.innerHTML=allowed.map(day=>`<option value="${day}">${dateAt(day).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'})}</option>`).join('');if(allowed.includes(previous))select.value=previous;}
- $('weekCards').innerHTML=allowed.map(day=>{
- const dStops=stops.filter(s=>s.service_date===day);const people=assignments.filter(a=>a.service_date===day);const driver=people.filter(a=>a.assignment_kind==='driver').map(a=>a.display_name||a.user_email).join(', ');
- const summary={};dStops.forEach(s=>{const k=s.chemical+' '+s.uom;summary[k]=(summary[k]||0)+Number(s.quantity)});
- return `<div class="day-card"><b>${dateAt(day).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'})}</b><div class="subtle">Driver: <span class="${driver?'ok':'warning'}">${esc(driver||'Not assigned')}</span></div>${dStops.map((s,i)=>`<div class="stop"><strong>${esc(s.site)}</strong>${esc(s.customer||'')}<div>${esc(s.chemical)} · ${esc(s.quantity)} ${esc(s.uom)}${!published&&editable?` <button type="button" class="remove" data-date="${day}" data-idx="${i}" aria-label="Remove delivery">Remove</button>`:''}</div></div>`).join('')||'<div class="empty">No scheduled stops</div>'}<div class="subtle">Loadout: ${esc(Object.entries(summary).map(([k,v])=>`${k}: ${v}`).join(' · ')||'None')}</div></div>`;}).join('');
- $('planStatus').textContent=published?'Published · locked':`Draft · revision ${version}`;$('statStops').textContent=stops.length;$('email').disabled=!published;$('xlsx').disabled=!published;
- for(const id of ['save','publish','assignSave','assignClear'])$(id).disabled=!editable||published;
- $('roster').innerHTML=allowed.map(day=>{const a=assignments.filter(x=>x.service_date===day);return a.length?`<div class="row">${day}: ${a.map(x=>`${esc(x.display_name||x.user_email)} <span class="pill">${esc(x.assignment_kind)}</span>`).join(' · ')}</div>`:''}).join('')||'<div class="empty">No roster assignments for the week</div>';
-}
-async function loadWeek(){currentWeek=monday($('week').value||dayString(new Date()));$('week').value=currentWeek;try{const result=await api('/plan','GET',null,{week:currentWeek});stops=result.stops;assignments=result.assignments;version=result.plan.version;published=result.plan.status==='published';renderWeek();msg('Week loaded');}catch(e){msg(e.message,true);}}
-async function refresh(){try{const [state,result]=await Promise.all([api('/status'),api('/sites')]);$('schema').textContent=state.logistics_ready?'Database ready':'Migration required';$('schema').className='badge '+(state.logistics_ready?'watch':'critical');$('setup').hidden=state.logistics_ready;
- if(!state.logistics_ready)$('setup').textContent='Database setup required: ask the WOS administrator to apply reviewed migration 020_ops_logistics.sql. This cannot be bootstrapped in the browser.';
- sites=result.sites||[];renderSites();await loadWeek();}catch(e){$('schema').textContent='Not bootstrapped / unavailable';$('setup').hidden=false;$('setup').textContent=`Readiness failure: ${e.message}. Check migrations, database connectivity, and session permissions.`;msg(e.message,true);}}
-$('search').oninput=renderSites;$('risk').onchange=renderSites;$('chemical').onchange=renderSites;$('loadWeek').onclick=loadWeek;$('refresh').onclick=refresh;
-$('source').onchange=()=>{validatedCsv=null;$('import').disabled=true;$('previewDetails').textContent='File selected; validate before importing.';};
-$('preview').onclick=async()=>{const f=$('source').files[0];if(!f){msg('Choose a CSV file first',true);return;}if(f.size>2_000_000){msg('Maximum CSV size is 2 MB',true);return;}const csv=await f.text();try{const p=await api('/import/preview','POST',{csv});$('previewDetails').textContent=p.ok?`${p.row_count} valid site readings. ${p.warnings.length} warning(s): ${p.warnings.slice(0,3).join('; ')}`:`Validation failed: ${p.errors.slice(0,8).join('; ')}`;validatedCsv=p.ok?{csv,file_name:f.name}:null;$('import').disabled=!editable||!validatedCsv;msg(p.ok?'CSV validation passed':'CSV validation failed',!p.ok);}catch(e){msg(e.message,true);}};
-$('import').onclick=async()=>{if(!validatedCsv)return;try{const r=await api('/imports','POST',validatedCsv);msg(r.duplicate?'This exact snapshot was already imported':`Imported ${r.import.row_count} measurements`);validatedCsv=null;$('import').disabled=true;await refresh();}catch(e){msg(e.message,true);}};
-$('stopChemical').onchange=()=>{if($('stopChemical').value==='MEDIA')$('stopUnit').value='pallet';};
-$('stopSite').onchange=()=>{const site=sites.find(s=>s.site.toLowerCase()===$('stopSite').value.toLowerCase());if(site){$('stopCustomer').value=site.customer||'';$('stopChemical').value=site.chemical;if(site.chemical==='MEDIA')$('stopUnit').value='pallet';}};
-$('addStop').onsubmit=e=>{e.preventDefault();if(published||!editable)return;const site=$('stopSite').value.trim(),day=$('stopDate').value,product=$('stopChemical').value,quantity=Number($('stopQty').value),uom=$('stopUnit').value;
- if(!site||!Number.isInteger(quantity)||quantity<1||quantity>1000||(product==='MEDIA'&&uom!=='pallet')){msg('Check stop quantity and product/container compatibility',true);return;}
- stops.push({service_date:day,site,site_key:site.toLowerCase(),customer:$('stopCustomer').value.trim(),chemical:product,quantity,uom,note:$('stopNote').value.trim()});renderWeek();msg('Stop added locally. Save draft to persist.');};
-$('weekCards').onclick=e=>{const btn=e.target.closest('.remove');if(!btn||published||!editable)return;const day=btn.dataset.date,index=Number(btn.dataset.idx);const entry=stops.filter(s=>s.service_date===day)[index];stops=stops.filter(s=>s!==entry);renderWeek();msg('Stop removed locally. Save draft to persist.');};
-$('save').onclick=async()=>{if(!editable||published)return;try{const r=await api('/plan','PUT',{week_start:currentWeek,stops,expected_version:version});version=r.version;renderWeek();msg(`Saved revision ${version}`);}catch(e){msg(e.message,true);}};
-$('assignSave').onclick=async()=>{if(!editable||published)return;const day=$('assignDate').value,kind=$('assignKind').value,email=$('assignEmail').value.trim(),name=$('assignName').value.trim();if(!email||!email.includes('@')){msg('Enter an employee email',true);return;}
- const others=assignments.filter(a=>a.service_date===day&&a.assignment_kind===kind).map(a=>({user_email:a.user_email,display_name:a.display_name}));
- if(!others.some(a=>a.user_email===email.toLowerCase()))others.push({user_email:email,display_name:name});
- try{await api('/assignments','PUT',{service_date:day,assignment_kind:kind,people:others});await loadWeek();msg('Roster updated; driver tags will appear in exports');}catch(e){msg(e.message,true);}};
-$('assignClear').onclick=async()=>{if(!editable||published)return;const day=$('assignDate').value,kind=$('assignKind').value;if(!confirm(`Clear all ${kind}s for ${day}?`))return;try{await api('/assignments','PUT',{service_date:day,assignment_kind:kind,people:[]});await loadWeek();msg('Roster cleared');}catch(e){msg(e.message,true);}};
-$('publish').onclick=async()=>{if(!editable||published)return;if(!confirm('Publish and lock this reviewed plan? All loadout dates require a driver.'))return;try{await api('/publish','POST',{week_start:currentWeek,expected_version:version});await loadWeek();msg('Reviewed plan published');}catch(e){msg(e.message,true);}};
-$('email').onclick=async()=>{try{const r=await api('/export/email','GET',null,{week:currentWeek});const data=`Subject: ${r.subject}\n\n${r.body}`;if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(data);msg('Published loadout email copied to clipboard');}else{const w=window.open();if(w){const pre=w.document.createElement('pre');pre.textContent=data;w.document.body.appendChild(pre);}msg('Email opened for copying');}}catch(e){msg(e.message,true);}};
-$('xlsx').onclick=async()=>{try{const r=await api('/export/xlsx','GET',null,{week:currentWeek});const data=atob(r.data_base64);const bytes=Uint8Array.from(data,c=>c.charCodeAt(0));const blob=new Blob([bytes],{type:r.media_type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=r.filename;document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);msg('Published Excel schedule exported');}catch(e){msg(e.message,true);}};
-(async function init(){const d=dayString(new Date());$('week').value=monday(d);try{const u=new URL('./api/maintainx',location.href);u.searchParams.set('path','/me');const r=await fetch(u,{credentials:'same-origin'});const user=await r.json();if(!user.authenticated){location.href='./index.html';return;} $('identity').textContent=user.name||user.email;
- const p=user.permissions||[];editable=p.includes('admin')||p.includes('hub_admin')||p.includes('ops_logistics.manage');setWrite(editable);if(!editable){$('import').disabled=true;$('preview').disabled=false;}
- await refresh();}catch(e){msg('Login / API unavailable: '+e.message,true);}})();
+/**
+ * Standalone Chemical Logistics entry — mounts the shared HubOpsLogistics controller.
+ */
+(function () {
+  'use strict';
+  function boot() {
+    if (!window.HubOpsLogistics || typeof window.HubOpsLogistics.mount !== 'function') {
+      console.error('[ops-logistics] HubOpsLogistics mount module missing');
+      return;
+    }
+    const root = document.querySelector('main') || document.body;
+    window.HubOpsLogistics.mount(root, { embedded: false, requireAuthRedirect: true });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
 })();

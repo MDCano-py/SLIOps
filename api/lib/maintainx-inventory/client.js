@@ -243,18 +243,48 @@ async function paginateResource(resource, {
       throw err;
     }
 
-    const pageRecords = Array.isArray(result.json?.[collectionKey]) ? result.json[collectionKey] : [];
+    if (!result.json || typeof result.json !== 'object' || Array.isArray(result.json)) {
+      const err = new Error(`MaintainX ${resource} response envelope is invalid`);
+      err.code = 'MX_MALFORMED_ENVELOPE';
+      err.status = result.status;
+      throw err;
+    }
+    if (!Object.prototype.hasOwnProperty.call(result.json, collectionKey)) {
+      const err = new Error(`MaintainX ${resource} response missing collection "${collectionKey}"`);
+      err.code = 'MX_MALFORMED_ENVELOPE';
+      err.status = result.status;
+      err.detail = { keys: Object.keys(result.json).slice(0, 40) };
+      throw err;
+    }
+    if (!Array.isArray(result.json[collectionKey])) {
+      const err = new Error(`MaintainX ${resource} collection is not an array`);
+      err.code = 'MX_MALFORMED_ENVELOPE';
+      err.status = result.status;
+      throw err;
+    }
+
+    const pageRecords = result.json[collectionKey];
     pages += 1;
+    let missingIds = 0;
 
     for (const row of pageRecords) {
-      const id = row?.id != null ? String(row.id) : null;
-      if (!id) continue;
+      const id = row?.id != null ? String(row.id).trim() : '';
+      if (!id) {
+        missingIds += 1;
+        continue;
+      }
       if (seenIds.has(id)) {
         duplicates += 1;
         continue;
       }
       seenIds.add(id);
       records.push(row);
+    }
+    if (missingIds > 0) {
+      const err = new Error(`MaintainX ${resource} page contains ${missingIds} record(s) without id`);
+      err.code = 'MX_MALFORMED_RECORD';
+      err.partial = { records, pages, duplicates };
+      throw err;
     }
 
     if (typeof onPage === 'function') {
@@ -269,23 +299,24 @@ async function paginateResource(resource, {
     const nextCursor = result.json?.nextCursor || null;
     nextPageUrl = result.json?.nextPageUrl || null;
     if (!nextCursor && !nextPageUrl) break;
-    if (nextCursor) cursor = String(nextCursor);
-    else {
-      // Derive cursor from validated nextPageUrl when only URL is present.
-      const validated = resolvePaginationUrl(nextPageUrl, resource);
-      const u = new URL(validated);
-      cursor = u.searchParams.get('cursor');
-      if (!cursor) break;
+
+    if (pages >= maxPages) {
+      const err = new Error(`MaintainX ${resource} pagination exceeded max pages (${maxPages})`);
+      err.code = 'MX_PAGINATION_INCOMPLETE';
+      err.partial = { records, pages, duplicates };
+      throw err;
+    }
+
+    if (nextCursor) {
+      cursor = String(nextCursor);
+      nextPageUrl = null;
+    } else {
+      // Follow validated nextPageUrl directly (cursor optional on the URL).
+      resolvePaginationUrl(nextPageUrl, resource);
+      cursor = null;
     }
 
     await sleep(DEFAULT_MIN_INTERVAL_MS);
-  }
-
-  if (pages >= maxPages) {
-    const err = new Error(`MaintainX ${resource} pagination exceeded max pages (${maxPages})`);
-    err.code = 'MX_PAGINATION_INCOMPLETE';
-    err.partial = { records, pages, duplicates };
-    throw err;
   }
 
   return {

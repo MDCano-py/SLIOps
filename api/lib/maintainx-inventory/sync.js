@@ -370,24 +370,51 @@ async function runFullSync({ triggeredBy = 'system', incremental = false } = {})
   }
 
   const orgScope = client.orgScope();
+  const syncStartedAt = nowIso();
   activeSync = {
     org_scope: orgScope,
-    started_at: nowIso(),
+    started_at: syncStartedAt,
     triggered_by: triggeredBy,
     resources: ['locations', 'assets'],
   };
 
+  const clientDb = await pool.connect();
+  let locked = false;
   try {
+    // Cross-process lock (CLI + server) — A10.
+    const lock = await clientDb.query(
+      `SELECT pg_try_advisory_lock(hashtext($1::text)) AS ok`,
+      [`mx_sync:${orgScope}`]
+    );
+    locked = !!lock.rows[0]?.ok;
+    if (!locked) {
+      const err = new Error('MaintainX inventory synchronization already in progress');
+      err.code = 'MX_SYNC_IN_PROGRESS';
+      err.status = 409;
+      throw err;
+    }
+
+    // Recover stale running rows.
+    await clientDb.query(
+      `UPDATE mx_sync_runs SET status='failed', finished_at=now(),
+         error_summary='stale_run_recovered'
+       WHERE org_scope=$1 AND status='running'
+         AND started_at < now() - interval '2 hours'`,
+      [orgScope]
+    );
+
     let updatedSince = null;
     if (incremental) {
-      const cp = await pool.query(
+      const cp = await clientDb.query(
         `SELECT last_succeeded_at FROM mx_sync_checkpoints
          WHERE org_scope=$1 AND resource_type='assets' AND last_succeeded_at IS NOT NULL`,
         [orgScope]
       );
-      updatedSince = cp.rows[0]?.last_succeeded_at
-        ? new Date(cp.rows[0].last_succeeded_at).toISOString()
-        : null;
+      // A11: overlap window from last success minus 15 minutes using sync start as high watermark basis.
+      if (cp.rows[0]?.last_succeeded_at) {
+        const t = new Date(cp.rows[0].last_succeeded_at).getTime() - 15 * 60 * 1000;
+        updatedSince = new Date(t).toISOString();
+      }
     }
 
     const locationResult = await syncResource('locations', {
@@ -409,9 +436,18 @@ async function runFullSync({ triggeredBy = 'system', incremental = false } = {})
       org_scope: orgScope,
       locations: locationResult,
       assets: assetResult,
+      sync_started_at: syncStartedAt,
       completed_at: nowIso(),
     };
   } finally {
+    if (locked) {
+      try {
+        await clientDb.query(`SELECT pg_advisory_unlock(hashtext($1::text))`, [`mx_sync:${orgScope}`]);
+      } catch {
+        /* ignore */
+      }
+    }
+    clientDb.release();
     activeSync = null;
   }
 }

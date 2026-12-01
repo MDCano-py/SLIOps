@@ -61,6 +61,44 @@ function isUuid(value) {
   );
 }
 
+/** A05: resolve a provisioned WOS directory identity; never trust caller-supplied IDs alone. */
+async function requireDirectoryEmployee(emailRaw) {
+  const email = String(emailRaw || '')
+    .trim()
+    .toLowerCase();
+  if (!email || !email.includes('@')) {
+    const err = new Error('Valid employee email required');
+    err.status = 400;
+    err.code = 'INVALID_EMAIL';
+    throw err;
+  }
+  const { listEmployees } = require('../user-directory');
+  let matches;
+  try {
+    matches = await listEmployees({ q: email });
+  } catch (err) {
+    const e = new Error('Unable to verify employee directory identity');
+    e.status = 503;
+    e.code = 'DIRECTORY_UNAVAILABLE';
+    e.detail = err.message;
+    throw e;
+  }
+  const known = (matches || []).find(
+    (e) => String(e.email || e.userPrincipalName || '').trim().toLowerCase() === email
+  );
+  if (!known) {
+    const err = new Error('Employee email is not a provisioned WOS directory identity');
+    err.status = 422;
+    err.code = 'UNKNOWN_ASSIGNEE';
+    throw err;
+  }
+  return {
+    email,
+    user_id: known.id || known.external_id || email,
+    name: known.name || known.displayName || email,
+  };
+}
+
 /** Defense-in-depth: strip embedded ?query from proxied path values. */
 function normalizeHubPath(path, req) {
   if (typeof path !== 'string' || !path.includes('?')) return path;
@@ -221,13 +259,18 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
     }
     try {
+      let assignEmail = body.assign_operator_email || null;
+      if (assignEmail) {
+        const emp = await requireDirectoryEmployee(assignEmail);
+        assignEmail = emp.email;
+      }
       const ctxShift = await store.createActiveShift({
         stationId,
         actorEmail,
         startsAt: body.starts_at,
         endsAt: body.ends_at,
         name: body.name,
-        assignOperatorEmail: body.assign_operator_email || null,
+        assignOperatorEmail: assignEmail,
       });
       if (ctxShift.needs_bootstrap) {
         return json(res, 409, {
@@ -263,6 +306,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
     }
     try {
+      let assignEmail = body.assign_operator_email || body.operator_email || null;
+      if (assignEmail) {
+        const emp = await requireDirectoryEmployee(assignEmail);
+        assignEmail = emp.email;
+      }
       const ctxShift = await store.createActiveShift({
         stationId,
         actorEmail,
@@ -270,7 +318,7 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         endsAt: body.ends_at,
         name: body.name,
         // Explicit assignment only — never silently assign the supervisor/viewer.
-        assignOperatorEmail: body.assign_operator_email || body.operator_email || null,
+        assignOperatorEmail: assignEmail,
         assignRoleContext: body.role_context || 'operator',
       });
       if (ctxShift.needs_bootstrap) {
@@ -647,32 +695,29 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         message: 'Schedule assignments require an explicit station and never create shifts.',
       });
     }
-    const operatorEmail = String(body.operator_email).trim().toLowerCase();
-    const operatorUserId = body.operator_user_id
-      ? String(body.operator_user_id).trim()
-      : operatorEmail;
+    let operatorEmail;
+    let operatorUserId;
     try {
-      const { listEmployees } = require('../user-directory');
-      const matches = await listEmployees({ q: operatorEmail });
-      const known = (matches || []).some(
-        (e) => String(e.email || e.userPrincipalName || '').trim().toLowerCase() === operatorEmail
-      );
-      if (!known) {
-        return json(res, 422, {
-          error: 'Operator email is not a provisioned WOS directory identity',
-          code: 'UNKNOWN_ASSIGNEE',
-        });
-      }
+      const emp = await requireDirectoryEmployee(body.operator_email);
+      operatorEmail = emp.email;
+      // Immutable directory id — ignore spoofed caller-supplied user IDs.
+      operatorUserId = emp.user_id;
     } catch (err) {
-      return json(res, 503, {
-        error: 'Unable to verify employee directory identity',
-        code: 'DIRECTORY_UNAVAILABLE',
-        detail: err.message,
+      return json(res, err.status || 422, {
+        error: err.message,
+        code: err.code || 'UNKNOWN_ASSIGNEE',
+        detail: err.detail,
       });
     }
-    const existing = await store.listSchedule({
+    const existingStation = await store.listSchedule({
       station_id: stationId,
       work_date: body.work_date,
+    });
+    // Cross-station employee conflicts: load the operator's assignments for the day window.
+    const existingOperator = await store.listSchedule({
+      operator_email: operatorEmail,
+      work_date_from: String(body.starts_at).slice(0, 10),
+      work_date_to: String(body.ends_at).slice(0, 10),
     });
     const candidate = {
       id: 'pending',
@@ -682,7 +727,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       ends_at: body.ends_at,
     };
     const { detectScheduleOverlaps } = require('./logic');
-    const overlaps = detectScheduleOverlaps([...(existing.assignments || []), candidate]);
+    const overlaps = detectScheduleOverlaps([
+      ...(existingStation.assignments || []),
+      ...(existingOperator.assignments || []).filter((a) => a.station_id !== stationId),
+      candidate,
+    ]);
     if (overlaps.length) {
       return json(res, 409, {
         error: 'Schedule assignment overlaps an existing assignment for this station or operator.',

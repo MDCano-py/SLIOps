@@ -61,7 +61,9 @@ function createPostgresStore() {
 
   function isShiftCurrent(shift, now = new Date()) {
     if (!shift || shift.status !== 'active') return false;
+    const starts = shift.starts_at ? new Date(shift.starts_at) : null;
     const ends = shift.ends_at ? new Date(shift.ends_at) : null;
+    if (starts && !Number.isNaN(+starts) && starts.getTime() > now.getTime()) return false;
     if (ends && !Number.isNaN(+ends) && ends.getTime() <= now.getTime()) return false;
     return true;
   }
@@ -85,6 +87,36 @@ function createPostgresStore() {
     }
   }
 
+  async function assertShiftBelongsToStation(shiftId, stationId, { requireActive = true } = {}) {
+    if (!shiftId || !stationId) {
+      const err = new Error('shift_id and station_id required');
+      err.code = 'INVALID_ID';
+      err.status = 400;
+      throw err;
+    }
+    const r = await pool.query(`SELECT * FROM cr_shifts WHERE id=$1`, [shiftId]);
+    if (!r.rowCount) {
+      const err = new Error('Shift not found');
+      err.code = 'CR_SHIFT_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+    const shift = r.rows[0];
+    if (String(shift.station_id) !== String(stationId)) {
+      const err = new Error('Shift does not belong to this station');
+      err.code = 'CR_SHIFT_STATION_MISMATCH';
+      err.status = 400;
+      throw err;
+    }
+    if (requireActive && shift.status !== 'active') {
+      const err = new Error('Shift is not active');
+      err.code = 'CR_SHIFT_NOT_ACTIVE';
+      err.status = 409;
+      throw err;
+    }
+    return shift;
+  }
+
   async function getCurrentShiftContext(stationId, actorEmail, client = null) {
     const db = client || pool;
     const now = new Date();
@@ -99,6 +131,7 @@ function createPostgresStore() {
       await db.query(
         `SELECT * FROM cr_shifts
          WHERE station_id=$1 AND status='active'
+           AND starts_at <= $2::timestamptz
            AND (ends_at IS NULL OR ends_at > $2::timestamptz)
          ORDER BY starts_at DESC LIMIT 1`,
         [st, now.toISOString()]
@@ -193,6 +226,9 @@ function createPostgresStore() {
       const station = (await c.query('SELECT * FROM cr_stations WHERE id=$1 AND active=true', [stationId])).rows[0];
       if (!station) return emptyBootstrap(actorEmail);
 
+      // Station-scoped advisory lock serializes concurrent creators even when no rows exist.
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext($1::text))`, [`cr_shift:${stationId}`]);
+
       // Complete any expired active shifts first.
       await c.query(
         `UPDATE cr_shifts
@@ -278,6 +314,7 @@ function createPostgresStore() {
   }
 
   async function createLog(input) {
+    await assertShiftBelongsToStation(input.shift_id, input.station_id, { requireActive: true });
     if (input.unit_id) {
       await assertUnitBelongsToStation(input.unit_id, input.station_id);
     }
@@ -680,6 +717,11 @@ function createPostgresStore() {
     work_orders = null,
     unit_conditions = null,
   }) {
+    // A04: joint validation — outgoing shift must belong to the stated station.
+    await assertShiftBelongsToStation(outgoing_shift_id, station_id, { requireActive: false });
+    if (incoming_shift_id) {
+      await assertShiftBelongsToStation(incoming_shift_id, station_id, { requireActive: false });
+    }
     const logs = (await pool.query(`SELECT * FROM cr_shift_logs WHERE shift_id=$1`, [outgoing_shift_id])).rows;
     const board = (await pool.query(`SELECT * FROM cr_board_items WHERE station_id=$1`, [station_id])).rows;
     const tasks = (await pool.query(`SELECT * FROM cr_tasks WHERE station_id=$1`, [station_id])).rows;

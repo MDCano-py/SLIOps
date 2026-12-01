@@ -328,6 +328,75 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
     });
   }
 
+  // ---------- External: released-document token redemption (no public S3 URLs) ----------
+  if (path === '/vendor/workspace/documents' || path === '/vendor/workspace/documents/') {
+    if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+    const resolved = await sessions.resolveVendorSession(req);
+    if (!resolved) return jsonError(res, 401, 'VENDOR_AUTH_REQUIRED', 'Vendor session required');
+    const token = String((req.query && req.query.token) || '').trim();
+    if (!token || token.length < 16) {
+      return jsonError(res, 400, 'INVALID_DOWNLOAD_TOKEN', 'Download token required');
+    }
+    const mine =
+      typeof vendorStore.getVendorRecordById === 'function'
+        ? await vendorStore.getVendorRecordById(resolved.vendorId)
+        : null;
+    if (!mine) return jsonError(res, 404, 'VENDOR_NOT_FOUND', 'Vendor record not found');
+    try {
+      assertVendorCompanyScope(resolved.vendorId, mine.id);
+    } catch (err) {
+      return jsonError(res, 403, err.code || 'VENDOR_SCOPE_DENIED', 'Not authorized for that vendor');
+    }
+    const documents = Array.isArray(mine.releasedDocuments) ? mine.releasedDocuments : [];
+    const match = documents.find(
+      (d) =>
+        d &&
+        (String(d.download_token || '') === token ||
+          String(d.downloadToken || '') === token ||
+          String(d.token || '') === token)
+    );
+    if (!match) {
+      await writeAudit({
+        eventType: 'vendor_document_token_denied',
+        vendorId: resolved.vendorId,
+        contactId: resolved.contact.id,
+        actorKind: 'vendor_contact',
+        actorId: resolved.contact.email,
+        detail: 'Unknown or foreign download token',
+        meta: { token_prefix: token.slice(0, 6) },
+      });
+      return jsonError(res, 404, 'DOCUMENT_TOKEN_INVALID', 'Document not available for this vendor');
+    }
+    // Transport remains disabled until approved infrastructure — redeem returns metadata only.
+    const transportEnabled =
+      String(process.env.VENDOR_DOCUMENT_DOWNLOAD_ENABLED || '').toLowerCase() === 'true';
+    await writeAudit({
+      eventType: 'vendor_document_token_redeemed',
+      vendorId: resolved.vendorId,
+      contactId: resolved.contact.id,
+      actorKind: 'vendor_contact',
+      actorId: resolved.contact.email,
+      detail: transportEnabled ? 'download_authorized' : 'metadata_only',
+      meta: { document_id: match.id || match.document_id || null },
+    });
+    return res.status(200).json({
+      ok: true,
+      document: {
+        id: match.id || match.document_id || null,
+        title: match.title || match.name || null,
+        sha256: match.sha256 || null,
+        released_at: match.released_at || match.releasedAt || null,
+      },
+      download: {
+        enabled: transportEnabled,
+        status: transportEnabled ? 'authorized' : 'unavailable',
+        message: transportEnabled
+          ? 'Download authorized for this session'
+          : 'Document identified. File delivery is unavailable until approved transport is enabled.',
+      },
+    });
+  }
+
   // ---------- External: isolated document upload (disabled until configured) ----------
   if (path === '/vendor/workspace/uploads' || path === '/vendor/workspace/uploads/') {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

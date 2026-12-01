@@ -480,7 +480,13 @@ async function main() {
       r.body.task?.overdue === false
   );
 
-  // 12 schedule
+  // 12 schedule — directory must be available before assignment writes (A05).
+  const { setEmployeeDirectoryForTests } = require(path.join(ROOT, 'api/lib/user-directory.js'));
+  setEmployeeDirectoryForTests(() => [
+    { id: 'oid-1', email: op, name: 'Operator One', external_id: 'oid-1' },
+    { id: 'oid-2', email: 'other@sliops.test', name: 'Other Op', external_id: 'oid-2' },
+    { id: 'oid-3', email: 'night@sliops.test', name: 'Night Op', external_id: 'oid-3' },
+  ]);
   const workDate = '2026-10-05';
   r = await call('POST', '/hub/control-room/schedule', {
     actorEmail: sup,
@@ -488,7 +494,7 @@ async function main() {
     body: {
       station_id: stationId,
       operator_email: op,
-      operator_user_id: 'entra-oid-op-test',
+      operator_user_id: 'spoofed-should-be-ignored',
       work_date: workDate,
       starts_at: `${workDate}T08:00:00.000Z`,
       ends_at: `${workDate}T16:00:00.000Z`,
@@ -499,7 +505,7 @@ async function main() {
     '12. schedule assignment',
     r.status === 201 &&
       r.body.assignment?.operator_email === op &&
-      r.body.assignment?.operator_user_id === 'entra-oid-op-test'
+      r.body.assignment?.operator_user_id === 'oid-1'
   );
 
   r = await call('POST', '/hub/control-room/schedule', {
@@ -546,11 +552,6 @@ async function main() {
   );
 
   // Directory endpoint (schedule managers)
-  const { setEmployeeDirectoryForTests } = require(path.join(ROOT, 'api/lib/user-directory.js'));
-  setEmployeeDirectoryForTests(() => [
-    { id: 'oid-1', email: op, name: 'Operator One', external_id: 'oid-1' },
-    { id: 'oid-2', email: 'other@sliops.test', name: 'Other Op', external_id: 'oid-2' },
-  ]);
   r = await call('GET', '/hub/control-room/directory', {
     actorEmail: sup,
     permissions: SUPERVISOR,
@@ -567,7 +568,6 @@ async function main() {
     permissions: [],
   });
   assert('12e. directory denied without CR view', r.status === 403);
-  setEmployeeDirectoryForTests(null);
 
   // Week range + PATCH/DELETE
   r = await call('GET', '/hub/control-room/schedule', {
@@ -767,6 +767,8 @@ async function main() {
 
   const catalog = fs.readFileSync(path.join(ROOT, 'api/maintainx.js'), 'utf8');
   assert('permission catalog has control_room_*', catalog.includes("id: 'control_room_view'"));
+
+  setEmployeeDirectoryForTests(null);
 
   console.log('\n=== Summary ===');
   console.log(`Checks: ${passed} passed, ${failed} failed`);

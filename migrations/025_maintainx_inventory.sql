@@ -2,7 +2,7 @@
 -- MaintainX inventory mirror + WOS operational mapping (additive).
 -- Does not replace cr_stations / cr_units UUIDs. Does not delete operational history.
 
-BEGIN;
+-- Transaction boundaries are owned by scripts/db/migrate.js (DDL + ledger atomic).
 
 CREATE TABLE IF NOT EXISTS mx_sync_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -218,5 +218,3 @@ LEFT JOIN mx_station_mappings m ON m.station_id = s.id
 LEFT JOIN cr_units un ON un.station_id = s.id
 LEFT JOIN mx_unit_mappings u ON u.station_id = s.id
 GROUP BY s.id, s.key, s.name, s.active;
-
-COMMIT;

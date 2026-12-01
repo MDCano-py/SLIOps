@@ -1215,20 +1215,43 @@ async function claimIntegrationEvents({ limit = 20, workerId = 'worker', eventTy
   const worker = workerId || 'worker';
   // Historical backlog quarantine: never claim events created at/before the cutover watermark
   // unless INTEGRATION_CLAIM_HISTORICAL=true (explicit ops override).
-  const allowHistorical = String(process.env.INTEGRATION_CLAIM_HISTORICAL || '').toLowerCase() === 'true';
+  const allowHistoricalEnv = String(process.env.INTEGRATION_CLAIM_HISTORICAL || '').toLowerCase() === 'true';
   const watermark = process.env.INTEGRATION_CLAIM_WATERMARK || '2026-11-24T00:00:00.000Z';
   return withClient(async (c) => {
     await c.query('BEGIN');
     try {
+      // Persistent policy (A07): fail-closed unless destination allows historical or event is individually approved.
+      let allowHistorical = allowHistoricalEnv;
+      try {
+        const pol = await c.query(
+          `SELECT allow_historical, cutover_at FROM integration_dispatch_policy WHERE destination='n8n' LIMIT 1`
+        );
+        if (pol.rowCount) {
+          allowHistorical = allowHistorical || !!pol.rows[0].allow_historical;
+          if (pol.rows[0].cutover_at) {
+            // Prefer DB cutover when present.
+          }
+        }
+      } catch {
+        // Table may not exist until migration 030.
+      }
+
       const typeFilter =
         eventTypes && eventTypes.length
           ? `AND event_type = ANY($2::text[])`
           : `AND event_type <> 'inbound_email'`;
       const params = eventTypes && eventTypes.length ? [batch, eventTypes] : [batch];
-      const histFilter = allowHistorical
-        ? ''
-        : `AND created_at > $${params.length + 1}::timestamptz`;
-      if (!allowHistorical) params.push(watermark);
+      let histFilter = '';
+      if (!allowHistorical) {
+        params.push(watermark);
+        histFilter = `AND (
+          created_at > $${params.length}::timestamptz
+          OR EXISTS (
+            SELECT 1 FROM integration_event_eligibility e
+            WHERE e.event_id = integration_events.id AND e.eligible = true
+          )
+        )`;
+      }
 
       const sel = await c.query(
         `SELECT id FROM integration_events
@@ -1474,6 +1497,19 @@ async function markEmailDeliveryFailed(id, errorMessage, options = {}) {
     return r.rows[0] || null;
   });
   if (!existing) return null;
+  // Transport unavailable: defer without consuming retry budget (A08).
+  if (options.preserveAttempts) {
+    const baseMs = options.baseBackoffMs ?? 6 * 60 * 60 * 1000;
+    return updateEmailDeliveryEvent(id, {
+      status: 'retrying',
+      last_error: errorMessage || existing.last_error || 'deferred',
+      last_attempt_at: nowIso(),
+      locked_at: null,
+      locked_by: null,
+      next_attempt_at: new Date(Date.now() + baseMs).toISOString(),
+      // attempts unchanged
+    });
+  }
   const maxAttempts = options.maxAttempts ?? Number(process.env.EMAIL_DELIVERY_MAX_ATTEMPTS || 8);
   const baseMs = options.baseBackoffMs ?? Number(process.env.EMAIL_DELIVERY_RETRY_BASE_MS || 60_000);
   const attempts = (existing.attempts || 0) + 1;

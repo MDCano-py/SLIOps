@@ -3,7 +3,7 @@
  */
 const crypto = require('crypto');
 const { Client } = require('pg');
-const { loadDbEnv, getPgClientConfig } = require('./db/env');
+const { loadDbEnv, getPgClientConfig, assertDestructiveTestDbAllowed } = require('./db/env');
 
 loadDbEnv();
 
@@ -35,16 +35,19 @@ async function loadStore() {
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error('DATABASE_URL is required');
-    process.exit(1);
+  let url;
+  try {
+    ({ url } = assertDestructiveTestDbAllowed({ label: 'hub-worker-test' }));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
   }
 
   const client = new Client(getPgClientConfig(url));
   await client.connect();
   const results = [];
   let requestId = null;
+  const testMarker = `wos37_worker_${RUN_ID}`;
 
   try {
     const store = await loadStore();
@@ -58,12 +61,20 @@ async function main() {
       [requestId, requestNumber]
     );
 
-    // Isolate this test from pending rows left by notification tests in queued mode.
+    // A14: delete only rows tagged for this disposable test run — never broad operational deletes.
     await client.query(
-      `DELETE FROM outbox_events WHERE status IN ('pending','retrying','processing') AND event_type='email.send'`
+      `DELETE FROM outbox_events
+       WHERE status IN ('pending','retrying','processing')
+         AND event_type='email.send'
+         AND (dedupe_key LIKE $1 OR payload::text LIKE $2)`,
+      [`%${testMarker}%`, `%${testMarker}%`]
     );
     await client.query(
-      `DELETE FROM integration_events WHERE status IN ('pending','retrying','processing') AND event_type <> 'inbound_email'`
+      `DELETE FROM integration_events
+       WHERE status IN ('pending','retrying','processing')
+         AND event_type <> 'inbound_email'
+         AND (dedupe_key LIKE $1 OR payload::text LIKE $2)`,
+      [`%${testMarker}%`, `%${testMarker}%`]
     );
 
     const integEv = await store.createIntegrationEvent({

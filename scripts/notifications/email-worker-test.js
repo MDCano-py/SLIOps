@@ -3,7 +3,7 @@
  */
 const crypto = require('crypto');
 const { Client } = require('pg');
-const { loadDbEnv, getPgClientConfig } = require('../db/env');
+const { loadDbEnv, getPgClientConfig, assertDestructiveTestDbAllowed } = require('../db/env');
 
 loadDbEnv();
 process.env.HUB_STORE_MODE = 'postgres';
@@ -50,10 +50,12 @@ async function countOutbox(client, requestId, channel) {
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error('DATABASE_URL is required');
-    process.exit(1);
+  let url;
+  try {
+    ({ url } = assertDestructiveTestDbAllowed({ label: 'email-worker-test' }));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(2);
   }
 
   const client = new Client(getPgClientConfig(url));

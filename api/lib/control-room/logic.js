@@ -16,18 +16,25 @@ function detectScheduleOverlaps(assignments) {
     for (let j = i + 1; j < list.length; j += 1) {
       const a = list[i];
       const b = list[j];
-      if (a.station_id !== b.station_id) continue;
-      if (a.operator_email !== b.operator_email && a.station_id === b.station_id) {
-        // same station overlapping windows (coverage conflict for same operator OR same station slot)
-      }
       const aStart = new Date(a.starts_at).getTime();
       const aEnd = new Date(a.ends_at).getTime();
       const bStart = new Date(b.starts_at).getTime();
       const bEnd = new Date(b.ends_at).getTime();
-      if (aStart < bEnd && bStart < aEnd) {
-        if (a.operator_email === b.operator_email || a.station_id === b.station_id) {
-          overlaps.push({ a: a.id, b: b.id, operator_email: a.operator_email, station_id: a.station_id });
-        }
+      if (!(aStart < bEnd && bStart < aEnd)) continue;
+      const sameOperator =
+        a.operator_email &&
+        b.operator_email &&
+        String(a.operator_email).toLowerCase() === String(b.operator_email).toLowerCase();
+      const sameStation = a.station_id && b.station_id && a.station_id === b.station_id;
+      // Employee cannot be double-booked across stations; station capacity also rejects same-station overlaps.
+      if (sameOperator || sameStation) {
+        overlaps.push({
+          a: a.id,
+          b: b.id,
+          operator_email: a.operator_email || b.operator_email,
+          station_id: a.station_id,
+          cross_station: sameOperator && !sameStation,
+        });
       }
     }
   }

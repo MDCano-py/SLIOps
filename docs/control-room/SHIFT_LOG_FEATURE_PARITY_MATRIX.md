@@ -1,8 +1,9 @@
 # Control Room Feature Parity Matrix — `shift-log (2).html` Reference
 
 **Branch:** `integration/wos-maintainx-operational-intelligence`  
-**Date:** 2026-12-01  
-**Reference:** [`docs/control-room/shift-log (2).html`](./shift-log%20(2).html) (functional specification; prototype identity / localStorage / demo data are **not** ported)
+**Date:** 2026-12-01 (updated during canonical audit reconciliation)  
+**Reference:** [`docs/control-room/shift-log (2).html`](./shift-log%20(2).html) (functional specification; prototype identity / localStorage / demo data are **not** ported)  
+**Note:** All 39 capabilities below remain mandatory. Structured handover work-order and unit-condition rows (#15/#21) retained. Attachment history / authorized clean downloads remain Partial where noted.
 
 **WOS targets:** PostgreSQL `cr_*` tables (migrations 015/021/023/026/027), MaintainX inventory mirror, provisioned employee emails, Hub SSO + Control Room RBAC.
 

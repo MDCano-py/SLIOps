@@ -151,6 +151,8 @@ async function approveStationMapping({
   classificationReason = null,
   actorEmail,
   createStation = null,
+  allowSharedMapping = false,
+  siteKey = null,
 } = {}) {
   if (!actorEmail) throw Object.assign(new Error('actor required'), { status: 401 });
   if (!mxLocationId) throw Object.assign(new Error('mx_location_id required'), { status: 400, code: 'INVALID_INPUT' });
@@ -158,10 +160,19 @@ async function approveStationMapping({
   return tx(async (c) => {
     let sid = stationId;
     if (!sid && createStation?.key && createStation?.name) {
+      // A12: no implicit rename/reactivation of an existing different station.
+      const existingKey = await c.query(`SELECT * FROM cr_stations WHERE key=$1`, [createStation.key]);
+      if (existingKey.rowCount) {
+        throw Object.assign(
+          new Error(
+            `Station key "${createStation.key}" already exists (id ${existingKey.rows[0].id}). Select that station explicitly or choose a new key.`
+          ),
+          { status: 409, code: 'STATION_KEY_CONFLICT', existing: existingKey.rows[0] }
+        );
+      }
       const st = await c.query(
         `INSERT INTO cr_stations (key, name, active)
          VALUES ($1,$2,true)
-         ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name, active=true, updated_at=now()
          RETURNING *`,
         [createStation.key, createStation.name]
       );
@@ -179,12 +190,37 @@ async function approveStationMapping({
         code: 'MX_LOCATION_NOT_SYNCED',
       });
     }
+    if (loc.rows[0].missing_from_upstream) {
+      throw Object.assign(new Error('Cannot approve mapping for inventory marked missing upstream'), {
+        status: 409,
+        code: 'MX_LOCATION_MISSING',
+      });
+    }
+
+    const excluded = await c.query(
+      `SELECT 1 FROM mx_inventory_exclusions
+       WHERE org_scope=$1 AND resource_type='location' AND mx_resource_id=$2`,
+      [client.orgScope(), String(mxLocationId)]
+    );
+    if (excluded.rowCount) {
+      throw Object.assign(new Error('Location is excluded; re-include before approving a mapping'), {
+        status: 409,
+        code: 'MX_LOCATION_EXCLUDED',
+      });
+    }
 
     const conflicts = await c.query(
       `SELECT * FROM mx_station_mappings
        WHERE org_scope=$1 AND mx_location_id=$2 AND station_id<>$3 AND status='approved'`,
       [client.orgScope(), String(mxLocationId), sid]
     );
+    // A12: reject conflicts before approval (require explicit shared policy).
+    if (conflicts.rowCount && !allowSharedMapping) {
+      throw Object.assign(
+        new Error('Location is already approved for another station. Resolve the conflict or set allow_shared_mapping.'),
+        { status: 409, code: 'MAPPING_CONFLICT', conflicts: conflicts.rows }
+      );
+    }
 
     const r = await c.query(
       `INSERT INTO mx_station_mappings (
@@ -207,20 +243,31 @@ async function approveStationMapping({
       ]
     );
 
-    // Keep ops_site_identity_links additive link when site_key matches station key.
     const station = (await c.query(`SELECT * FROM cr_stations WHERE id=$1`, [sid])).rows[0];
+    // A13: multiple physical locations per station — additive location links.
+    // Do not overwrite ops_site_identity_links (station key ≠ logistics site key).
     if (station) {
-      await c.query(
-        `INSERT INTO ops_site_identity_links (site_key, station_id, mx_location_id, org_scope, updated_by)
-         VALUES ($1,$2,$3,$4,$5)
-         ON CONFLICT (site_key) DO UPDATE SET
-           station_id = EXCLUDED.station_id,
-           mx_location_id = EXCLUDED.mx_location_id,
-           org_scope = EXCLUDED.org_scope,
-           updated_by = EXCLUDED.updated_by,
-           updated_at = now()`,
-        [station.key, sid, String(mxLocationId), client.orgScope(), actorEmail]
-      );
+      try {
+        await c.query(
+          `INSERT INTO ops_station_location_links (
+             station_id, site_key, mx_location_id, mx_location_name_snapshot, active
+           ) VALUES ($1,$2,$3,$4,true)
+           ON CONFLICT (station_id, mx_location_id) DO UPDATE SET
+             site_key = COALESCE(EXCLUDED.site_key, ops_station_location_links.site_key),
+             mx_location_name_snapshot = EXCLUDED.mx_location_name_snapshot,
+             active = true,
+             updated_at = now()`,
+          [
+            sid,
+            siteKey || null,
+            String(mxLocationId),
+            loc.rows[0].name || null,
+          ]
+        );
+      } catch (err) {
+        // Table arrives with migration 030; mapping still succeeds without it.
+        if (!String(err.message || '').includes('ops_station_location_links')) throw err;
+      }
     }
 
     await writeAudit(c, {
@@ -272,12 +319,39 @@ async function approveUnitMapping({
       });
     }
 
+    if (asset.rows[0].missing_from_upstream) {
+      throw Object.assign(new Error('Cannot approve mapping for inventory marked missing upstream'), {
+        status: 409,
+        code: 'MX_ASSET_MISSING',
+      });
+    }
+    const excludedAsset = await c.query(
+      `SELECT 1 FROM mx_inventory_exclusions
+       WHERE org_scope=$1 AND resource_type='asset' AND mx_resource_id=$2`,
+      [client.orgScope(), String(mxAssetId)]
+    );
+    if (excludedAsset.rowCount) {
+      throw Object.assign(new Error('Asset is excluded; re-include before approving a mapping'), {
+        status: 409,
+        code: 'MX_ASSET_EXCLUDED',
+      });
+    }
+
     if (!uid && createUnit?.station_id && createUnit?.key && createUnit?.name) {
       sid = createUnit.station_id;
+      const existingUnit = await c.query(
+        `SELECT * FROM cr_units WHERE station_id=$1 AND key=$2`,
+        [sid, createUnit.key]
+      );
+      if (existingUnit.rowCount) {
+        throw Object.assign(
+          new Error(`Unit key "${createUnit.key}" already exists on this station. Select it explicitly.`),
+          { status: 409, code: 'UNIT_KEY_CONFLICT', existing: existingUnit.rows[0] }
+        );
+      }
       const u = await c.query(
         `INSERT INTO cr_units (station_id, key, name, active)
          VALUES ($1,$2,$3,true)
-         ON CONFLICT (station_id, key) DO UPDATE SET name=EXCLUDED.name, active=true, updated_at=now()
          RETURNING *`,
         [sid, createUnit.key, createUnit.name]
       );
@@ -295,6 +369,12 @@ async function approveUnitMapping({
        WHERE org_scope=$1 AND mx_asset_id=$2 AND unit_id<>$3 AND status='approved'`,
       [client.orgScope(), String(mxAssetId), uid]
     );
+    if (conflicts.rowCount) {
+      throw Object.assign(
+        new Error('Asset is already approved for another unit. Resolve the conflict before approval.'),
+        { status: 409, code: 'MAPPING_CONFLICT', conflicts: conflicts.rows }
+      );
+    }
 
     const r = await c.query(
       `INSERT INTO mx_unit_mappings (
@@ -382,16 +462,29 @@ async function getStationEquipment(stationId) {
      FROM mx_station_mappings m
      JOIN mx_locations l ON l.org_scope=m.org_scope AND l.mx_location_id=m.mx_location_id
      WHERE m.station_id=$1 AND m.org_scope=$2 AND m.status='approved'
+       AND NOT COALESCE(l.missing_from_upstream, false)
      ORDER BY l.name`,
     [stationId, orgScope]
   );
   const assets = await pool.query(
     `SELECT a.*, um.mapping_role, um.status AS mapping_status, um.unit_id, um.id AS mapping_id,
-            u.key AS unit_key, u.name AS unit_name
+            u.key AS unit_key, u.name AS unit_name, u.active AS unit_active
      FROM mx_unit_mappings um
      JOIN mx_assets a ON a.org_scope=um.org_scope AND a.mx_asset_id=um.mx_asset_id
      LEFT JOIN cr_units u ON u.id=um.unit_id
      WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'
+       AND NOT COALESCE(a.missing_from_upstream, false)
+       AND (u.id IS NULL OR u.active = true)
+     ORDER BY a.name`,
+    [stationId, orgScope]
+  );
+  const unavailable = await pool.query(
+    `SELECT a.mx_asset_id, a.name, a.missing_from_upstream, um.status AS mapping_status, u.active AS unit_active
+     FROM mx_unit_mappings um
+     JOIN mx_assets a ON a.org_scope=um.org_scope AND a.mx_asset_id=um.mx_asset_id
+     LEFT JOIN cr_units u ON u.id=um.unit_id
+     WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'
+       AND (COALESCE(a.missing_from_upstream, false) OR u.active = false)
      ORDER BY a.name`,
     [stationId, orgScope]
   );
@@ -399,6 +492,7 @@ async function getStationEquipment(stationId) {
     station_id: stationId,
     locations: locations.rows,
     assets: assets.rows,
+    unavailable_assets: unavailable.rows,
     generated_at: nowIso(),
   };
 }

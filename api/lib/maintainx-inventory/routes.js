@@ -137,6 +137,8 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
         classificationReason: body.classification_reason || null,
         actorEmail: ctx.actorEmail,
         createStation: body.create_station || null,
+        allowSharedMapping: !!body.allow_shared_mapping,
+        siteKey: body.site_key || null,
       });
       recordSecurityAudit('maintainx.station_mapping_approved', {
         actor: ctx.actorEmail,

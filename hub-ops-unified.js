@@ -10,9 +10,33 @@
  Object.entries(query||{}).forEach(([k,v])=>{if(v!=null)u.searchParams.set(k,v);});const res=await fetch(u.toString(),{method,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:body==null?undefined:JSON.stringify(body)});
  const data=await res.json().catch(()=>({error:'Invalid response'}));if(!res.ok)throw Error(data.error||data.code||`HTTP ${res.status}`);return data;}
  async function safely(fn){try{await fn();}catch(e){message(e.message,true);}}
- function tab(name){document.querySelectorAll('[data-ops-view]').forEach(x=>x.hidden=x.dataset.opsView!==name);
- document.querySelectorAll('[data-ops-tab]').forEach(x=>x.classList.toggle('is-active',x.dataset.opsTab===name));
- if(name==='control-room')w.HubControlRoomUnified?.init();if(name==='overview')safely(loadOverview);if(name==='calendar')safely(loadCalendar);if(name==='sops')safely(loadSops);if(name==='setup')safely(loadSetup);}
+ function tab(name){
+  if(name!=='logistics'&&w.HubOpsLogistics?.unmount){
+   const lg=document.getElementById('opsLogisticsRoot');
+   if(lg&&w.HubOpsLogistics._active?.isDirty?.()&&!confirm('Leave Chemical Logistics with unsaved changes?'))return;
+   w.HubOpsLogistics.unmount();
+  }
+  document.querySelectorAll('[data-ops-view]').forEach(x=>x.hidden=x.dataset.opsView!==name);
+  document.querySelectorAll('[data-ops-tab]').forEach(x=>x.classList.toggle('is-active',x.dataset.opsTab===name));
+  if(name==='control-room')w.HubControlRoomUnified?.init();
+  if(name==='overview')safely(loadOverview);
+  if(name==='calendar')safely(loadCalendar);
+  if(name==='sops')safely(loadSops);
+  if(name==='setup')safely(loadSetup);
+  if(name==='logistics'){
+   const root=document.getElementById('opsLogisticsRoot');
+   if(root&&w.HubOpsLogistics?.mount){
+    const ctrl=w.HubOpsLogistics.mount(root,{embedded:true,requireAuthRedirect:false});
+    w.HubOpsLogistics._active=ctrl;
+   }else message('Chemical Logistics module failed to load',true);
+  }
+  try{
+   const hash=location.hash||'';
+   const base=hash.split('?')[0]||'#/operations';
+   const next=`${base.replace(/\/(control-room|logistics|calendar|sops|setup|overview).*$/,'')}/${name}`.replace(/\/+/g,'/');
+   if(name!=='overview')history.replaceState(null,'',next.startsWith('#')?next:'#/operations/'+name);
+  }catch(_){/* ignore */}
+ }
  async function loadOverview(){const [status,tasks,swaps]=await Promise.all([api('/readiness'),api('/tasks'),api('/swap-requests')]);
  $('opsSummaryStations').textContent=Number(status.configuration.station_count||0);$('opsSummaryUnits').textContent=Number(status.configuration.unit_count||0);
  $('opsSummaryTasks').textContent=tasks.count;$('opsSummarySwaps').textContent=swaps.swaps.filter(s=>['requested','accepted'].includes(s.state)).length;
@@ -35,7 +59,7 @@
  }catch(e){$('opsMxStatus').textContent='MaintainX inventory status unavailable: '+e.message;}}
  async function runMxDiscover(){const r=await mxApi('/discover','POST');$('opsMxSummary').innerHTML=`<p>Discovery complete (read-only): ${r.locations.count} locations / ${r.assets.count} assets across ${r.locations.pages}+${r.assets.pages} pages. Warnings: ${(r.analysis.warnings||[]).join('; ')||'none'}.</p>`;message('MaintainX discovery completed without writing to PostgreSQL');}
  async function runMxSync(){const r=await mxApi('/sync','POST',{incremental:false});$('opsMxSummary').innerHTML=`<p>Sync stored ${r.locations.records_seen} locations and ${r.assets.records_seen} assets.</p>`;await loadSetup();message('MaintainX inventory synchronized into WOS mirror tables');}
- async function runMxSuggestions(){const r=await mxApi('/suggestions');$('opsMxSuggestions').innerHTML=`<h4>Suggested classifications (review required)</h4>`+(r.location_suggestions||[]).slice(0,30).map(s=>`<div class="wos-ops-item"><strong>${esc(s.name)}</strong> · ${esc(s.suggested_role)} · confidence ${s.confidence}<p class="wos-ops-muted">${esc(s.explanation)}</p><button type="button" data-mx-loc="${esc(s.mx_location_id)}" data-mx-name="${esc(s.name)}">Map location</button></div>`).join('')||'<p>No suggestions.</p>';message('Suggestions loaded — none are activated automatically');}
+ async function runMxSuggestions(){const r=await mxApi('/suggestions');const target=$('opsMxSuggestionsResults')||$('opsMxSuggestions');if(!target)return;target.innerHTML=`<h4>Suggested mappings — review before approval</h4>`+(r.location_suggestions||[]).slice(0,30).map(s=>`<div class="wos-ops-item"><strong>${esc(s.name)}</strong> · ${esc(s.suggested_role)} · confidence ${s.confidence}<p class="wos-ops-muted">${esc(s.explanation)}</p><button type="button" data-mx-loc="${esc(s.mx_location_id)}" data-mx-name="${esc(s.name)}">Map location</button></div>`).join('')||'<p>No unmapped locations</p>';message('Suggestions loaded — none are activated automatically');}
  async function loadSops(){const r=await api('/sops');$('opsSopList').innerHTML=r.sops.map(s=>`<div class="wos-ops-item"><strong>${esc(s.title)} · v${s.current_version}</strong>${esc(s.category)} · ${esc(s.status)}<p>${esc(s.body_text||'Draft; not published')}</p>${s.status==='published'&&!s.acknowledged?`<button class="wos-ops-action" data-sop-ack="${esc(s.id)}">Acknowledge version ${s.current_version}</button>`:''}${s.status==='draft'&&can('control_room_supervisor')?`<button class="wos-ops-action" data-sop-publish="${esc(s.id)}">Publish</button>`:''}${s.acknowledged?'Acknowledged':''}</div>`).join('')||'<p>No approved SOPs to display.</p>';
  $('opsSopAuthor').hidden=!can('control_room_supervisor');}
  async function evaluateRisk(){const days=$('opsRiskDays').value,age=$('opsRiskAge').value;const result=await api('/decisions/risk','POST',{days_until_empty:days===''?null:Number(days),measurement_age_days:age===''?null:Number(age)});
@@ -63,7 +87,7 @@
  $('opsMxSync')?.addEventListener('click',()=>safely(runMxSync));
  $('opsMxLoadSuggestions')?.addEventListener('click',()=>safely(runMxSuggestions));
  $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);});
- $('opsMxSuggestions')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';});
+ $('opsMxSuggestionsResults')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;$('opsMxMapStationName').value=b.dataset.mxName||'';$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);});
  $('opsMxMapStationForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{
   const body={mx_location_id:$('opsMxMapLocationId').value,station_id:$('opsMxMapStationId').value||undefined,classification_source:'manual'};
   if(!body.station_id)body.create_station={key:$('opsMxMapStationKey').value,name:$('opsMxMapStationName').value};

@@ -1,9 +1,12 @@
-# A01–A42 Disposition Register
+# A01–A42 Disposition Register (RECONSTRUCTED — SUPPLEMENTAL ONLY)
+
+> **Not canonical.** Original audit IDs are in [`A01_A42_CANONICAL_DISPOSITION_REGISTER.md`](./A01_A42_CANONICAL_DISPOSITION_REGISTER.md).  
+> This file is preserved as supplemental evidence (especially vendor-portal findings also summarized in [`VENDOR_SUPPLEMENTAL_FINDINGS_REGISTER.md`](./VENDOR_SUPPLEMENTAL_FINDINGS_REGISTER.md)). Its A## labels do **not** match the original audit.
 
 **Branch tip:** see `RELEASE_EVIDENCE.md`  
-**Source document:** `SLIOps-33fb7ad-Source-Audit.md` was **not present** in the repository, Desktop trees, agent stores, or git history at reconciliation time.
+**Source document:** originally missing; later recovered as `SLIOps-33fb7ad-Source-Audit.md`.
 
-This register reconstructs A01–A42 from:
+This register reconstructed A01–A42 from:
 
 1. The mandatory confirmation topics in the Final Functional Reconciliation request.
 2. MaintainX / Control Room / vendor findings verified against commit lineage from `33fb7ad` onward.
