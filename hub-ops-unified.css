@@ -65,3 +65,41 @@
 .wos-cr-quick-table th,.wos-cr-quick-table td{border:1px solid var(--hub-border,#536174);padding:5px;vertical-align:middle}
 .wos-cr-quick-table input,.wos-cr-quick-table select{width:100%;min-width:0;box-sizing:border-box;background:transparent;color:inherit;border:1px solid transparent;padding:4px}
 @media(max-width:720px){.wos-ops-form{grid-template-columns:1fr}.wos-cr-wide{grid-column:auto}}
+
+/* Operations calendar grid */
+.wos-cal-grid{display:grid;gap:8px;margin-top:12px}
+.wos-cal-week{grid-template-columns:repeat(7,minmax(0,1fr))}
+.wos-cal-month{grid-template-columns:repeat(7,minmax(0,1fr))}
+.wos-cal-day{border:1px solid var(--hub-border,#536174);border-radius:8px;min-height:96px;padding:8px;background:var(--hub-panel-bg,transparent);cursor:pointer}
+.wos-cal-day:hover{border-color:#73a5d3}
+.wos-cal-day-head{display:flex;justify-content:space-between;gap:6px;font-size:11px;opacity:.8;margin-bottom:6px}
+.wos-cal-chip{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;margin:0 0 4px;font-size:11px;cursor:pointer;background:#17685433;color:inherit}
+.wos-cal-chip.night{background:#375c8233}
+.wos-cal-chip.driver{background:#8a6a2033}
+.wos-cal-chip.overnight{outline:1px dashed #73a5d3}
+.wos-cal-empty{opacity:.55;font-size:12px;padding:12px 0}
+@media(max-width:900px){.wos-cal-week,.wos-cal-month{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Working Board kanban */
+.wos-cr-board-kanban{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%}
+.wos-cr-board-col{border:1px solid var(--hub-border,#536174);border-radius:10px;padding:10px;min-width:0;background:var(--hub-panel-bg,transparent)}
+.wos-cr-board-col h4{margin:0 0 8px;font-size:13px}
+.wos-cr-board-col .wos-ops-item{padding:8px 0}
+@media(max-width:1100px){.wos-cr-board-kanban{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.wos-cr-board-kanban{grid-template-columns:1fr}}
+
+/* Modal / drawer for create forms */
+.wos-ops-modal-backdrop{position:fixed;inset:0;background:#0b1220aa;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto}
+.wos-ops-modal-backdrop[hidden]{display:none!important}
+.wos-ops-modal{width:min(720px,100%);border:1px solid var(--hub-border,#536174);border-radius:12px;background:var(--hub-panel-bg,#121821);padding:16px;box-shadow:0 12px 40px #0006}
+.wos-ops-modal h3{margin-top:0}
+.wos-ops-modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+
+/* Station Setup browse lists */
+.wos-ops-browse{max-height:280px;overflow:auto;border:1px solid #53617455;border-radius:8px;padding:8px;margin-top:8px}
+.wos-ops-browse .wos-ops-item{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.wos-ops-select-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+
+/* Consistent primary actions inside Operations */
+.wos-ops-row button.primary,.wos-ops-form button,.wos-cr-small-btn,#opsCalendarLoad,#opsCalToday,#opsImportScheduleBtn{background:#176854;color:#fff;border-color:#176854}
+.wos-ops-row button.is-active{background:var(--hub-accent,#316357);color:#fff}

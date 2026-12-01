@@ -64,7 +64,7 @@
       subtitle: 'Operational metrics across requests, workflows, documents, and MaintainX handoffs.',
     },
     'hub-operations': {
-      title: 'Unified Operations',
+      title: 'Operations',
       subtitle: 'Control Room, operators, logistics and intelligence.',
     },
     'hub-analytics': {
@@ -1321,7 +1321,7 @@
       { tab: 'hub-dashboard', label: 'Dashboard', group: 'Pages' },
       { tab: 'hub-requests', label: 'Requests', group: 'Pages' },
       { tab: 'hub-my-tasks', label: 'My Work', group: 'Pages' },
-      { tab: 'hub-operations', label: 'Unified Operations', group: 'Pages' },
+      { tab: 'hub-operations', label: 'Operations', group: 'Pages' },
       { tab: 'hub-documents', label: 'Documents', group: 'Pages' },
       { tab: 'hub-reports', label: 'Reports', group: 'Pages' },
       { tab: 'hub-analytics', label: 'Analytics', group: 'Pages' },

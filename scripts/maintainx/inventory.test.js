@@ -26,6 +26,20 @@ describe('MaintainX inventory client pagination guards', () => {
       (err) => err.code === 'MX_PAGINATION_RESOURCE_REJECTED'
     );
   });
+
+  it('parses Retry-After and x-ratelimit-reset headers', () => {
+    client.resetSharedPaceForTests();
+    assert.equal(client.parseRetryAfterMs({ retryAfter: '2' }), 2000);
+    const resetEpoch = Math.floor(Date.now() / 1000) + 5;
+    const ms = client.parseRetryAfterMs({ rateLimitReset: String(resetEpoch) });
+    assert.ok(ms > 0 && ms <= 120_000);
+  });
+
+  it('connection status exposes pacing and disabled periodic sync by default', () => {
+    const status = client.connectionStatus();
+    assert.ok(status.min_interval_ms >= 120);
+    assert.equal(status.periodic_sync_enabled, false);
+  });
 });
 
 describe('MaintainX hierarchy analysis', () => {

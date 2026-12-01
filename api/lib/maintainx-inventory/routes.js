@@ -80,12 +80,15 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
       const result = await sync.runFullSync({
         triggeredBy: ctx.actorEmail,
         incremental: body.incremental === true,
+        assetsOnly: body.assets_only === true || body.resource === 'assets',
+        resources: Array.isArray(body.resources) ? body.resources : null,
       });
       recordSecurityAudit('maintainx.inventory_sync', {
         actor: ctx.actorEmail,
         ok: result.ok,
-        locations: result.locations?.records_seen,
+        locations: result.locations?.records_seen ?? result.locations?.skipped,
         assets: result.assets?.records_seen,
+        assets_only: body.assets_only === true || body.resource === 'assets',
       });
       return respond(res, 200, result);
     }

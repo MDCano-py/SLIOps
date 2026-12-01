@@ -24,6 +24,7 @@
     "maintainx:sync": "node scripts/maintainx/inventory-sync.js",
     "maintainx:sync:incremental": "node scripts/maintainx/inventory-sync.js --incremental",
     "maintainx:test": "node --test scripts/maintainx/inventory.test.js scripts/control-room/shift-lifecycle.test.js",
+    "ui:employee-smoke": "node scripts/ui/employee-experience-smoke.mjs",
     "integrations:backlog-assess": "node scripts/maintainx/backlog-assess.js",
     "platform:check": "node scripts/unified/verify-bundle.js",
     "platform:preflight": "node scripts/unified/live-preflight.js",
@@ -152,5 +153,8 @@
     "jszip": "^3.10.1",
     "pdf-lib": "1.17.1",
     "pg": "^8.21.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.1"
   }
 }

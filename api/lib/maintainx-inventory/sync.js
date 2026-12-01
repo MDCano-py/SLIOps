@@ -360,7 +360,13 @@ async function syncResource(resource, {
   }
 }
 
-async function runFullSync({ triggeredBy = 'system', incremental = false } = {}) {
+async function runFullSync({
+  triggeredBy = 'system',
+  incremental = false,
+  resources = null,
+  assetsOnly = false,
+  skipLocationsIfFreshMinutes = Number(process.env.MAINTAINX_SKIP_LOCATIONS_FRESH_MINUTES || 360),
+} = {}) {
   if (activeSync) {
     const err = new Error('MaintainX inventory synchronization already in progress');
     err.code = 'MX_SYNC_IN_PROGRESS';
@@ -371,11 +377,18 @@ async function runFullSync({ triggeredBy = 'system', incremental = false } = {})
 
   const orgScope = client.orgScope();
   const syncStartedAt = nowIso();
+  const wantAssets = !resources || resources.includes('assets') || assetsOnly;
+  let wantLocations = !assetsOnly && (!resources || resources.includes('locations'));
+
   activeSync = {
     org_scope: orgScope,
     started_at: syncStartedAt,
     triggered_by: triggeredBy,
-    resources: ['locations', 'assets'],
+    resources: [
+      ...(wantLocations ? ['locations'] : []),
+      ...(wantAssets ? ['assets'] : []),
+    ],
+    progress: { phase: 'starting' },
   };
 
   const clientDb = await pool.connect();
@@ -403,6 +416,44 @@ async function runFullSync({ triggeredBy = 'system', incremental = false } = {})
       [orgScope]
     );
 
+    let locationResult = null;
+    if (wantLocations) {
+      const locCp = await clientDb.query(
+        `SELECT last_succeeded_at, stale FROM mx_sync_checkpoints
+         WHERE org_scope=$1 AND resource_type='locations'`,
+        [orgScope]
+      );
+      const lastOk = locCp.rows[0]?.last_succeeded_at
+        ? new Date(locCp.rows[0].last_succeeded_at).getTime()
+        : 0;
+      const freshMs = Math.max(0, Number(skipLocationsIfFreshMinutes) || 0) * 60_000;
+      const locationsFresh =
+        lastOk > 0 &&
+        !locCp.rows[0]?.stale &&
+        freshMs > 0 &&
+        Date.now() - lastOk < freshMs;
+      if (locationsFresh) {
+        wantLocations = false;
+        locationResult = {
+          ok: true,
+          skipped: true,
+          reason: 'locations_checkpoint_fresh',
+          last_succeeded_at: locCp.rows[0].last_succeeded_at,
+          resource: 'locations',
+        };
+        activeSync.progress = { phase: 'locations_skipped_fresh' };
+      }
+    }
+
+    if (wantLocations) {
+      activeSync.progress = { phase: 'locations' };
+      locationResult = await syncResource('locations', {
+        mode: 'full',
+        triggeredBy,
+        markMissingOnComplete: true,
+      });
+    }
+
     let updatedSince = null;
     if (incremental) {
       const cp = await clientDb.query(
@@ -417,20 +468,30 @@ async function runFullSync({ triggeredBy = 'system', incremental = false } = {})
       }
     }
 
-    const locationResult = await syncResource('locations', {
-      mode: 'full',
-      triggeredBy,
-      markMissingOnComplete: true,
-    });
+    let assetResult = null;
+    if (wantAssets) {
+      activeSync.progress = { phase: 'assets' };
+      const assetMode = incremental && updatedSince ? 'incremental' : 'full';
+      try {
+        assetResult = await syncResource('assets', {
+          mode: assetMode,
+          triggeredBy,
+          query: assetMode === 'incremental' ? { updatedSince } : {},
+          markMissingOnComplete: assetMode === 'full',
+        });
+      } catch (err) {
+        // Asset-only failure preserves prior location success / existing inventory.
+        err.partial = {
+          locations: locationResult,
+          assets_failed: true,
+          code: err.code || null,
+        };
+        activeSync.progress = { phase: 'assets_failed', error: err.code || err.message };
+        throw err;
+      }
+    }
 
-    const assetMode = incremental && updatedSince ? 'incremental' : 'full';
-    const assetResult = await syncResource('assets', {
-      mode: assetMode,
-      triggeredBy,
-      query: assetMode === 'incremental' ? { updatedSince } : {},
-      markMissingOnComplete: assetMode === 'full',
-    });
-
+    activeSync.progress = { phase: 'complete' };
     return {
       ok: true,
       org_scope: orgScope,

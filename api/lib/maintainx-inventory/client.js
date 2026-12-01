@@ -12,7 +12,65 @@ const ALLOWED_RESOURCE_PATHS = new Set(['/locations', '/assets', '/workorders'])
 const DEFAULT_TIMEOUT_MS = Number(process.env.MAINTAINX_TIMEOUT_MS || 30_000);
 const DEFAULT_MAX_RETRIES = Number(process.env.MAINTAINX_MAX_RETRIES || 4);
 const DEFAULT_PAGE_LIMIT = Number(process.env.MAINTAINX_PAGE_LIMIT || 100);
-const DEFAULT_MIN_INTERVAL_MS = Number(process.env.MAINTAINX_MIN_INTERVAL_MS || 120);
+/** Conservative shared pacing — raised after production 429s during asset sync. */
+const DEFAULT_MIN_INTERVAL_MS = Number(process.env.MAINTAINX_MIN_INTERVAL_MS || 350);
+const DEFAULT_COOLDOWN_CAP_MS = Number(process.env.MAINTAINX_COOLDOWN_CAP_MS || 120_000);
+
+/** Process-wide request gate so parallel callers still honor pacing + Retry-After. */
+let nextSlotAt = 0;
+let sharedCooldownUntil = 0;
+let paceChain = Promise.resolve();
+
+function parseRetryAfterMs(headers, body) {
+  const raw =
+    headers?.retryAfter ||
+    headers?.['retry-after'] ||
+    headers?.['Retry-After'] ||
+    null;
+  if (raw != null && String(raw).trim() !== '') {
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum >= 0) return Math.min(asNum * 1000, DEFAULT_COOLDOWN_CAP_MS);
+    const asDate = Date.parse(String(raw));
+    if (!Number.isNaN(asDate)) return Math.min(Math.max(asDate - Date.now(), 0), DEFAULT_COOLDOWN_CAP_MS);
+  }
+  const reset =
+    headers?.rateLimitReset ||
+    headers?.['x-ratelimit-reset'] ||
+    headers?.['ratelimit-reset'] ||
+    body?.retryAfter ||
+    null;
+  if (reset != null) {
+    const n = Number(reset);
+    if (Number.isFinite(n) && n > 1e9) return Math.min(Math.max(n * 1000 - Date.now(), 0), DEFAULT_COOLDOWN_CAP_MS);
+    if (Number.isFinite(n) && n >= 0) return Math.min(n * 1000, DEFAULT_COOLDOWN_CAP_MS);
+  }
+  return null;
+}
+
+function noteRateLimitCooldown(ms) {
+  if (!ms || ms <= 0) return;
+  sharedCooldownUntil = Math.max(sharedCooldownUntil, Date.now() + Math.min(ms, DEFAULT_COOLDOWN_CAP_MS));
+}
+
+async function waitForSharedPace() {
+  const run = async () => {
+    const now = Date.now();
+    const waitUntil = Math.max(nextSlotAt, sharedCooldownUntil, now);
+    const delay = waitUntil - now;
+    if (delay > 0) await sleep(delay);
+    nextSlotAt = Date.now() + DEFAULT_MIN_INTERVAL_MS;
+  };
+  const queued = paceChain.then(run, run);
+  paceChain = queued.catch(() => {});
+  await queued;
+}
+
+/** Test helper — reset shared pacing state between unit tests. */
+function resetSharedPaceForTests() {
+  nextSlotAt = 0;
+  sharedCooldownUntil = 0;
+  paceChain = Promise.resolve();
+}
 
 function orgScope() {
   return String(process.env.MAINTAINX_ORG_ID || process.env.MAINTAINX_ORG_SCOPE || 'default');
@@ -37,7 +95,10 @@ function connectionStatus() {
     org_scope: orgScope(),
     org_header_configured: Boolean(process.env.MAINTAINX_ORG_ID),
     page_limit: DEFAULT_PAGE_LIMIT,
+    min_interval_ms: DEFAULT_MIN_INTERVAL_MS,
+    max_retries: DEFAULT_MAX_RETRIES,
     sync_interval_minutes: Number(process.env.MAINTAINX_SYNC_INTERVAL_MINUTES || 15),
+    periodic_sync_enabled: String(process.env.MAINTAINX_PERIODIC_SYNC || '').toLowerCase() === 'true',
   };
 }
 
@@ -124,6 +185,9 @@ async function maintainxRequest(pathOrUrl, { method = 'GET', body = null, timeou
       json,
       headers: {
         retryAfter: res.headers.get('retry-after'),
+        rateLimitReset: res.headers.get('x-ratelimit-reset') || res.headers.get('ratelimit-reset'),
+        rateLimitRemaining: res.headers.get('x-ratelimit-remaining') || res.headers.get('ratelimit-remaining'),
+        rateLimitLimit: res.headers.get('x-ratelimit-limit') || res.headers.get('ratelimit-limit'),
       },
     };
   } catch (err) {
@@ -146,29 +210,39 @@ async function maintainxRequestWithRetry(pathOrUrl, options = {}) {
 
   while (attempt <= maxRetries) {
     try {
+      await waitForSharedPace();
       const result = await maintainxRequest(pathOrUrl, options);
       if (result.status === 429 || result.status >= 500) {
-        const retryAfterSec = Number(result.headers.retryAfter || 0);
-        const backoff = retryAfterSec > 0
-          ? retryAfterSec * 1000
+        const headerMs = parseRetryAfterMs(result.headers, result.json);
+        const backoff = headerMs != null
+          ? Math.max(headerMs, DEFAULT_MIN_INTERVAL_MS)
           : jitter(Math.min(1000 * 2 ** attempt, 30_000));
+        noteRateLimitCooldown(backoff);
         if (attempt >= maxRetries) {
           const err = new Error(`MaintainX upstream error HTTP ${result.status}`);
           err.code = result.status === 429 ? 'MX_RATE_LIMITED' : 'MX_UPSTREAM_ERROR';
           err.status = result.status;
           err.detail = result.json;
+          err.retry_after_ms = backoff;
           throw err;
         }
         await sleep(backoff);
         attempt += 1;
         continue;
       }
+      const remaining = Number(result.headers.rateLimitRemaining);
+      if (Number.isFinite(remaining) && remaining <= 2) {
+        const resetMs = parseRetryAfterMs(result.headers, result.json) || DEFAULT_MIN_INTERVAL_MS * 4;
+        noteRateLimitCooldown(resetMs);
+      }
       return result;
     } catch (err) {
       lastError = err;
       if (err.code === 'MX_TIMEOUT' || err.code === 'MX_RATE_LIMITED' || err.code === 'MX_UPSTREAM_ERROR') {
         if (attempt >= maxRetries) throw err;
-        await sleep(jitter(Math.min(1000 * 2 ** attempt, 30_000)));
+        const backoff = err.retry_after_ms || jitter(Math.min(1000 * 2 ** attempt, 30_000));
+        noteRateLimitCooldown(backoff);
+        await sleep(backoff);
         attempt += 1;
         continue;
       }
@@ -339,4 +413,8 @@ module.exports = {
   maintainxRequest,
   maintainxRequestWithRetry,
   paginateResource,
+  parseRetryAfterMs,
+  resetSharedPaceForTests,
+  waitForSharedPace,
+  noteRateLimitCooldown,
 };

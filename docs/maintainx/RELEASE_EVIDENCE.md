@@ -10,8 +10,9 @@
 | Implementation commit | `7181b15177e820d8d7ba21e8805b85572f8745fb` |
 | Schedule-import commit | `0ce72f40b76a0465023a3f70c1945fa90c23a1b2` |
 | Production-unit equipment inheritance | `a4d92c793405622caf799d14b15727518bd2bd1e` |
+| Employee-experience RC | See tip after employee-experience commit |
 | Prior tip before schedule import | `b50311d63bf3d6f159964b51fbfa82c0c0801edf` |
-| Base lineage | `33fb7ad` → CR parity → `7181b15` → `b50311d` → schedule import `0ce72f4` → equipment inherit `a4d92c7` |
+| Base lineage | `33fb7ad` → … → `0ce72f4` → `a4d92c7` → `71bd2df` → employee-experience RC |
 
 ## 2. Deliverables
 
@@ -91,7 +92,8 @@ Offline suites above PASS. PostgreSQL concurrency / browser interaction evidence
 2. Rehearse migrations 025–030 on disposable DB; confirm ledger atomicity.  
 3. Deploy candidate worktree; smoke on loopback **3011**.  
 4. Private inventory discovery → approved mapping only.  
-5. Rollback: restore previous release directory + PM2 process; leave DB migrated only if migrations are forward-compatible additive (025–030 are additive). If rollback before migrate, no DB change.  
+5. Rollback: restore previous release directory + PM2 process; leave DB migrated only if migrations are forward-compatible additive (025–032 are additive). If rollback before migrate, no DB change.  
+6. Employee-experience package: `docs/employee-experience/EMPLOYEE_EXPERIENCE_RELEASE.md`.  
 
 ## 12. Separate vendor deployment
 

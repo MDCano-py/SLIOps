@@ -110,7 +110,7 @@
     if (qe) qe.disabled = !shift;
     note(
       current.needs_bootstrap
-        ? 'Real station setup required. Open the Station Setup tab.'
+        ? 'Configure stations.'
         : !shift
           ? 'No current shift. A scheduler or supervisor must start one.'
           : 'Active shift ' + format(shift.starts_at) + ' to ' + format(shift.ends_at)
@@ -271,24 +271,59 @@
 
   let boardCol = 'non_routine';
 
+  function renderBoardCard(item, kind) {
+    return `<div class="wos-ops-item">
+      <strong>${esc(item.title || item.summary || 'Item')}</strong>
+      <span class="wos-cr-pill">${esc(kind || item.board_kind || item.note_kind || '')}</span>
+      ${item.priority || item.urgency ? `<span class="wos-cr-pill">${esc(item.priority || item.urgency)}</span>` : ''}
+      ${item.pinned ? '<span class="wos-cr-pill">Pinned</span>' : ''}
+      <p class="wos-cr-detail">${esc(item.description || item.body_text || '')}</p>
+    </div>`;
+  }
+
   async function refreshBoard() {
     const kindFilter = byId('crBoardKindFilter')?.value || '';
+    const kanban = byId('crBoardKanban');
+    if (kanban && !kindFilter) {
+      const cols = [
+        { key: 'non_routine', title: 'Non-Routine', source: 'board' },
+        { key: 'lessons_learned', title: 'Lessons Learned', source: 'notes' },
+        { key: 'known_issue', title: 'Known Issues', source: 'notes' },
+        { key: 'moc', title: 'MOC', source: 'notes' },
+        { key: 'pressing_point', title: 'Pressing Points', source: 'board' },
+      ];
+      const html = [];
+      for (const col of cols) {
+        let cards = '';
+        if (col.source === 'notes') {
+          const r = await api('/notes', 'GET', null, {
+            station_id: current.station.id,
+            note_kind: col.key,
+            open_only: 'true',
+          });
+          cards = (r.notes || []).map((n) => renderBoardCard(n, col.key)).join('') || '<p class="wos-ops-muted">None open.</p>';
+        } else {
+          const r = await api('/board', 'GET', null, {
+            station_id: current.station.id,
+            open_only: 'true',
+            board_kind: col.key,
+          });
+          cards = (r.items || []).map((i) => renderBoardCard(i, col.key)).join('') || '<p class="wos-ops-muted">None open.</p>';
+        }
+        html.push(`<div class="wos-cr-board-col" data-col="${esc(col.key)}"><h4>${esc(col.title)}</h4>${cards}</div>`);
+      }
+      kanban.innerHTML = html.join('');
+      if (byId('crBoardList')) byId('crBoardList').innerHTML = '';
+      return;
+    }
     const col = boardCol || kindFilter || 'non_routine';
     if (['lessons_learned', 'known_issue', 'moc'].includes(col)) {
       const r = await api('/notes', 'GET', null, { station_id: current.station.id, note_kind: col, open_only: 'true' });
-      byId('crBoardList').innerHTML = r.notes?.length
-        ? r.notes
-            .map(
-              (n) => `<div class="wos-ops-item">
-            <strong>${esc(n.title)}</strong>
-            <span class="wos-cr-pill">${esc(n.note_kind)}</span>
-            <span class="wos-cr-pill">${esc(n.urgency)}</span>
-            ${n.pinned ? '<span class="wos-cr-pill">Pinned</span>' : ''}
-            <p class="wos-cr-detail">${esc(n.body_text || '')}</p>
-          </div>`
-            )
-            .join('')
+      const body = r.notes?.length
+        ? r.notes.map((n) => renderBoardCard(n, col)).join('')
         : '<p>No open items in this category.</p>';
+      if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(col)}</h4>${body}</div>`;
+      else byId('crBoardList').innerHTML = body;
       return;
     }
     const q = { station_id: current.station.id, open_only: 'true' };
@@ -296,7 +331,7 @@
       q.board_kind = col;
     } else if (kindFilter) q.board_kind = kindFilter;
     const r = await api('/board', 'GET', null, q);
-    byId('crBoardList').innerHTML = r.items.length
+    const body = r.items.length
       ? r.items
           .map(
             (i) => `<div class="wos-ops-item ${i.priority === 'Urgent' ? 'wos-cr-urgent' : ''}">
@@ -316,6 +351,8 @@
           )
           .join('')
       : '<p>No board issues for this category.</p>';
+    if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(col)}</h4>${body}</div>`;
+    else if (byId('crBoardList')) byId('crBoardList').innerHTML = body;
   }
 
   function fillEmployeeSelectors() {
@@ -711,7 +748,13 @@
         })
       );
 
-      byId('crBoardForm').addEventListener('submit', (e) => {
+      byId('crBoardAddOpen')?.addEventListener('click', () => {
+        if (byId('crBoardModal')) byId('crBoardModal').hidden = false;
+      });
+      byId('crBoardModalClose')?.addEventListener('click', () => {
+        if (byId('crBoardModal')) byId('crBoardModal').hidden = true;
+      });
+      byId('crBoardForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
         safe(async () => {
           const b = formToData(e.target);
@@ -723,6 +766,7 @@
             affected_units: b.affected_units || '',
           });
           e.target.reset();
+          if (byId('crBoardModal')) byId('crBoardModal').hidden = true;
           await refreshSub();
         });
       });
@@ -996,7 +1040,8 @@
             );
           });
         if (u) {
-          byId('opsHandoverId').value = u.dataset.crUpload;
+          if (byId('opsHandoverId')) byId('opsHandoverId').value = u.dataset.crUpload;
+          if (byId('opsHandoverLabel')) byId('opsHandoverLabel').value = 'Handover ' + String(u.dataset.crUpload).slice(0, 8) + '…';
           global.HubUnifiedOperations?.tab('overview');
           byId('opsHandoverUploader')?.scrollIntoView({ behavior: 'smooth' });
         }
