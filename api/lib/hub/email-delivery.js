@@ -50,14 +50,26 @@ function sanitizeEmailOutboxPayload(payload) {
   return safe;
 }
 
-function isDevSkippedDelivery(result) {
-  return (
-    result?.skipped &&
-    (result.logged ||
-      result.reason === 'disabled' ||
-      result.reason === 'no_provider' ||
-      result.reason === 'no_recipient')
-  );
+/**
+ * Skipped / unsent deliveries must NOT be classified as successfully sent.
+ * Keep deferred for transport/config gaps; fail missing recipient.
+ * Historical processed records are left unchanged by this logic.
+ */
+function classifySkippedDelivery(result) {
+  if (!result?.skipped) return null;
+  const reason = result.reason || 'skipped';
+  if (reason === 'no_recipient') {
+    return { disposition: 'failed', statusHint: 'failed', retryable: false, reason };
+  }
+  if (reason === 'disabled' || reason === 'no_provider') {
+    return { disposition: 'deferred', statusHint: 'deferred', retryable: true, reason };
+  }
+  return { disposition: 'deferred', statusHint: 'deferred', retryable: true, reason };
+}
+
+/** @deprecated Name retained for test compatibility; no longer treats skips as sent. */
+function isDevSkippedDelivery() {
+  return false;
 }
 
 async function writeDeliveryAuditFromPayload(payload, actionKey, metadata) {
@@ -95,21 +107,55 @@ async function processEmailDeliveryEvent(record) {
       text: email.text,
     });
 
-    if (result.ok || isDevSkippedDelivery(result)) {
+    if (result.ok && !result.skipped) {
       if (typeof store.markEmailDeliveryProcessed === 'function') {
         await store.markEmailDeliveryProcessed(record.id, {
           attempts: (record.attempts || 0) + 1,
-          provider_result: result.skipped ? result.reason || 'skipped' : 'sent',
+          provider_result: 'provider_accepted',
         });
       }
       await writeDeliveryAuditFromPayload(payload, 'sent', {
         dedupe_key: payload.notification_dedupe_key,
         recipient: email.to,
         outbox_event_id: record.id,
-        provider: result.skipped ? result.reason : 'sent',
+        provider: 'provider_accepted',
         provider_id: result.id || null,
+        note: 'Provider acceptance is not proof of recipient delivery',
       });
-      return { ok: true, id: record.id, skipped: !!result.skipped, result };
+      return { ok: true, id: record.id, skipped: false, result, delivery_state: 'provider_accepted' };
+    }
+
+    const skipped = classifySkippedDelivery(result);
+    if (skipped) {
+      // Disabled/missing provider: defer with long backoff to avoid tight retry loops.
+      // Missing recipient: fail without treating as sent.
+      const longBackoffMs = 6 * 60 * 60 * 1000;
+      if (typeof store.markEmailDeliveryFailed === 'function') {
+        await store.markEmailDeliveryFailed(
+          record.id,
+          `${skipped.disposition}:${skipped.reason}`,
+          skipped.disposition === 'deferred'
+            ? { baseBackoffMs: longBackoffMs, maxAttempts: Number(process.env.EMAIL_DELIVERY_MAX_ATTEMPTS || 8) }
+            : { maxAttempts: 1 }
+        );
+      }
+      await writeDeliveryAuditFromPayload(payload, 'failed', {
+        dedupe_key: payload.notification_dedupe_key,
+        recipient: email.to,
+        outbox_event_id: record.id,
+        error: skipped.reason,
+        delivery_state: skipped.disposition,
+        retryable: skipped.retryable,
+      });
+      return {
+        ok: false,
+        id: record.id,
+        skipped: true,
+        deferred: skipped.disposition === 'deferred',
+        error: skipped.reason,
+        delivery_state: skipped.disposition,
+        result,
+      };
     }
 
     const errMsg = result.error || result.reason || 'send_failed';
@@ -179,7 +225,18 @@ async function queueNotificationEmailDelivery({
     const queueFn = store.queueEmailDeliveryEvent || store.createEmailDeliveryEvent;
     if (typeof queueFn !== 'function') {
       const result = await sendEmail(email);
-      return { ok: !!result.ok || isDevSkippedDelivery(result), inline_fallback: true, result };
+      if (result.ok && !result.skipped) {
+        return { ok: true, inline_fallback: true, result, delivery_state: 'provider_accepted' };
+      }
+      const skipped = classifySkippedDelivery(result);
+      return {
+        ok: false,
+        inline_fallback: true,
+        result,
+        deferred: skipped?.disposition === 'deferred',
+        delivery_state: skipped?.disposition || 'failed',
+        error: skipped?.reason || result.error || 'send_failed',
+      };
     }
 
     const ev = await queueFn({
@@ -253,6 +310,7 @@ module.exports = {
   processEmailDeliveryEvent,
   processPendingEmailDeliveryEvents,
   isDevSkippedDelivery,
+  classifySkippedDelivery,
   computeNextAttemptAt,
   resolveFailureStatus,
 };

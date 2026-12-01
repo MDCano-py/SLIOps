@@ -115,9 +115,12 @@ async function main() {
     if (config.mode === 'once') results.push(pass('Worker config mode is once'));
     else results.push(fail('Worker mode not once'));
 
-    const emailAfter = await client.query(`SELECT status, processed_at FROM outbox_events WHERE id=$1`, [emailEv.id]);
-    if (emailAfter.rows[0]?.status === 'processed') {
-      results.push(pass('Worker processed queued email delivery event'));
+    const emailAfter = await client.query(`SELECT status, processed_at, last_error FROM outbox_events WHERE id=$1`, [emailEv.id]);
+    // EMAIL_NOTIFICATIONS_ENABLED is false in this suite — must not mark as processed/sent.
+    if (emailAfter.rows[0]?.status === 'retrying' || emailAfter.rows[0]?.status === 'failed') {
+      results.push(pass('Disabled transport defers email (not marked processed/sent)'));
+    } else if (emailAfter.rows[0]?.status === 'processed') {
+      results.push(fail('Disabled transport incorrectly marked email processed/sent'));
     } else {
       results.push(fail(`Email status after worker: ${emailAfter.rows[0]?.status}`));
     }
@@ -231,8 +234,10 @@ async function main() {
     });
     await worker.runWorkerTick({ ...config, batchSize: 20 });
     const failAfter = await client.query(`SELECT status FROM outbox_events WHERE id=$1`, [failEmail.id]);
-    if (failAfter.rows[0]?.status === 'processed') {
-      results.push(pass('No-recipient email marked processed (dev skip path)'));
+    if (failAfter.rows[0]?.status === 'dead_lettered' || failAfter.rows[0]?.status === 'failed') {
+      results.push(pass('No-recipient email fails closed (not marked sent)'));
+    } else if (failAfter.rows[0]?.status === 'processed') {
+      results.push(fail('No-recipient email incorrectly marked processed/sent'));
     } else {
       results.push(fail(`Unexpected fail email status: ${failAfter.rows[0]?.status}`));
     }

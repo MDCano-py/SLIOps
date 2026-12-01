@@ -21,20 +21,19 @@ function getFromAddress() {
  */
 async function sendEmail({ to, subject, html, text }) {
   if (!to) {
-    console.log('[email] Skipped (no recipient):', subject);
+    console.log('[email] Skipped (no recipient)');
     return { skipped: true, reason: 'no_recipient' };
   }
 
   if (!isEmailNotificationsEnabled()) {
-    console.log('[assignment-email]', subject, '→', to);
-    if (text) console.log('[assignment-email] body:', text.slice(0, 500));
-    return { skipped: true, reason: 'disabled', logged: true };
+    // Do not log email bodies, OTPs, or signing URLs when transport is disabled.
+    console.log('[assignment-email] delivery disabled; message not sent');
+    return { skipped: true, reason: 'disabled', logged: false };
   }
 
-  if (!process.env.RESEND_API_KEY) {
-    console.log('[assignment-email] EMAIL_NOTIFICATIONS_ENABLED but RESEND_API_KEY unset — logging only:', subject, '→', to);
-    if (text) console.log('[assignment-email] body:', text.slice(0, 500));
-    return { skipped: true, reason: 'no_provider', logged: true };
+  if (!process.env.RESEND_API_KEY && !process.env.EMAIL_TRANSPORT) {
+    console.log('[assignment-email] no email provider configured; message not sent');
+    return { skipped: true, reason: 'no_provider', logged: false };
   }
 
   try {

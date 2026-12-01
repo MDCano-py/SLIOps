@@ -153,14 +153,22 @@ async function main() {
     if (sigOutbox >= 1) results.push(pass('Signature email queues outbox_events row'));
     else results.push(fail(`Missing signature outbox row (count=${sigOutbox})`));
 
+    // EMAIL_NOTIFICATIONS_ENABLED=false must NOT classify delivery as processed/sent.
     const processed = await client.query(
       `SELECT COUNT(*)::int AS n FROM outbox_events WHERE request_id=$1 AND status='processed'`,
       [requestId]
     );
-    if ((processed.rows[0]?.n || 0) >= 1) {
-      results.push(pass('Inline mode marks at least one email delivery processed'));
+    const deferred = await client.query(
+      `SELECT COUNT(*)::int AS n FROM outbox_events
+       WHERE request_id=$1 AND status IN ('retrying','failed','dead_lettered')`,
+      [requestId]
+    );
+    if ((processed.rows[0]?.n || 0) === 0 && (deferred.rows[0]?.n || 0) >= 1) {
+      results.push(pass('Disabled transport does not mark email delivery as processed/sent'));
+    } else if ((processed.rows[0]?.n || 0) >= 1) {
+      results.push(fail('Disabled transport incorrectly marked email delivery processed'));
     } else {
-      results.push(fail('Inline mode did not mark processed rows'));
+      results.push(fail('Expected deferred/failed outbox rows when transport disabled'));
     }
 
     const dupDedupe = mods.emailDelivery.buildEmailDedupeKey(`assignment:request:${requestId}:${TEST_EMAIL}:dup-test`);

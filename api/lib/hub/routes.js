@@ -180,6 +180,9 @@ async function handleHubRoute(path, req, res, ctx) {
   if (await handlePlatformRoutes(path, req, res, routeCtx)) return true;
   if (await handleOpsIntelRoutes(path, req, res, routeCtx)) return true;
 
+  const { handleMaintainxInventoryRoutes } = require('../maintainx-inventory/routes');
+  if (await handleMaintainxInventoryRoutes(path, req, res, routeCtx)) return true;
+
   const rbacHandled = await handleRbacRoutes(path, req, res, routeCtx);
   if (rbacHandled) return true;
 
@@ -1021,12 +1024,38 @@ async function handleHubRoute(path, req, res, ctx) {
     });
   }
 
+  // Read-only backlog assessment — never dispatches or mutates historical events.
+  if (path === '/hub/integrations/backlog-assessment' && method === 'GET') {
+    if (!isAdmin && !hasHubPerm(permissions, 'hub_admin')) {
+      return json(res, 403, { error: 'Admin required' });
+    }
+    const { assessIntegrationBacklog } = require('./integration-backlog');
+    const assessment = await assessIntegrationBacklog({
+      limit: req.query?.limit,
+      status: req.query?.status || 'pending',
+    });
+    return json(res, 200, assessment);
+  }
+
   if (path === '/hub/integrations/automation/retry' && method === 'POST' && isAdmin) {
+    // Guard: historical backlog must not be silently released.
+    if (String(req.query?.confirm_historical || '') !== 'true' && String(parseBody(req)?.confirm_historical || '') !== 'true') {
+      return json(res, 409, {
+        error: 'Historical integration retry blocked without explicit confirm_historical=true after backlog review',
+        code: 'INTEGRATION_BACKLOG_GUARD',
+      });
+    }
     const results = await integrations.retryPendingIntegrationEvents();
     return json(res, 200, { results, label: 'Pending automation deliveries retried' });
   }
 
   if (path === '/hub/integrations/n8n/retry' && method === 'POST' && isAdmin) {
+    if (String(req.query?.confirm_historical || '') !== 'true' && String(parseBody(req)?.confirm_historical || '') !== 'true') {
+      return json(res, 409, {
+        error: 'Historical n8n retry blocked without explicit confirm_historical=true after backlog review',
+        code: 'INTEGRATION_BACKLOG_GUARD',
+      });
+    }
     const results = await integrations.retryPendingIntegrationEvents();
     return json(res, 200, { results, label: 'Pending automation deliveries retried' });
   }
