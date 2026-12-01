@@ -411,7 +411,7 @@ function createServer(options = {}) {
     return res;
   }
 
-  function createMockReqRes(nodeReq, nodeRes, url) {
+  function createMockReqRes(nodeReq, nodeRes, url, handlerFn = null) {
     const chunks = [];
     const maxBodyBytes = getMaxRequestBodyBytes();
     let received = 0;
@@ -460,7 +460,8 @@ function createServer(options = {}) {
       };
       const mockRes = createMockRes(nodeRes);
       try {
-        await getHandler()(mockReq, mockRes);
+        const run = handlerFn || getHandler();
+        await run(mockReq, mockRes);
         if (!nodeRes.writableEnded) {
           mockRes.end();
         }
@@ -499,6 +500,12 @@ function createServer(options = {}) {
       return;
     }
 
+    if (pathname === '/api/vendor-portal' || pathname.startsWith('/api/vendor-portal/')) {
+      const vendorHandler = require(path.join(ROOT, 'api', 'vendor-portal.js'));
+      const apiUrl = new URL(pathname + url.search, url.origin);
+      createMockReqRes(nodeReq, nodeRes, apiUrl, vendorHandler);
+      return;
+    }
     if (pathname === '/api/maintainx' || pathname.startsWith('/api/maintainx/')) {
       const apiUrl = new URL(pathname + url.search, url.origin);
       createMockReqRes(nodeReq, nodeRes, apiUrl);

@@ -574,17 +574,24 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         readiness: cur.readiness,
       });
     }
-    const handover = await store.createHandover({
-      outgoing_shift_id: body.outgoing_shift_id || cur.shift.id,
-      incoming_shift_id: body.incoming_shift_id || null,
-      station_id: stationId,
-      outgoing_note: body.outgoing_note,
-      outgoing_by: actorEmail,
-      departing_operator_email: body.departing_operator_email || null,
-      incoming_operator_email: body.incoming_operator_email || null,
-      shift_label: body.shift_label || null,
-      sections: body.sections || null,
-    });
+    let handover;
+    try {
+      handover = await store.createHandover({
+        outgoing_shift_id: body.outgoing_shift_id || cur.shift.id,
+        incoming_shift_id: body.incoming_shift_id || null,
+        station_id: stationId,
+        outgoing_note: body.outgoing_note,
+        outgoing_by: actorEmail,
+        departing_operator_email: body.departing_operator_email || null,
+        incoming_operator_email: body.incoming_operator_email || null,
+        shift_label: body.shift_label || null,
+        sections: body.sections || null,
+        work_orders: Array.isArray(body.work_orders) ? body.work_orders : null,
+        unit_conditions: Array.isArray(body.unit_conditions) ? body.unit_conditions : null,
+      });
+    } catch (err) {
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_HANDOVER_FAILED' });
+    }
     if (body.complete_outgoing_shift) {
       await store.completeShift(handover.outgoing_shift_id);
     }
@@ -644,6 +651,25 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     const operatorUserId = body.operator_user_id
       ? String(body.operator_user_id).trim()
       : operatorEmail;
+    try {
+      const { listEmployees } = require('../user-directory');
+      const matches = await listEmployees({ q: operatorEmail });
+      const known = (matches || []).some(
+        (e) => String(e.email || e.userPrincipalName || '').trim().toLowerCase() === operatorEmail
+      );
+      if (!known) {
+        return json(res, 422, {
+          error: 'Operator email is not a provisioned WOS directory identity',
+          code: 'UNKNOWN_ASSIGNEE',
+        });
+      }
+    } catch (err) {
+      return json(res, 503, {
+        error: 'Unable to verify employee directory identity',
+        code: 'DIRECTORY_UNAVAILABLE',
+        detail: err.message,
+      });
+    }
     const existing = await store.listSchedule({
       station_id: stationId,
       work_date: body.work_date,

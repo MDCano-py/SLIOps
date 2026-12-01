@@ -61,7 +61,7 @@
  message('Attachment uploaded to private storage. Download remains blocked pending security scanning.');});};
  $('opsMxDiscover')?.addEventListener('click',()=>safely(runMxDiscover));
  $('opsMxSync')?.addEventListener('click',()=>safely(runMxSync));
- $('opsMxSuggestions')?.addEventListener('click',()=>safely(runMxSuggestions));
+ $('opsMxLoadSuggestions')?.addEventListener('click',()=>safely(runMxSuggestions));
  $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);});
  $('opsMxSuggestions')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';});
  $('opsMxMapStationForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{

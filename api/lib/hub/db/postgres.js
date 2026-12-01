@@ -1213,6 +1213,10 @@ async function releaseStaleIntegrationEventLocks(staleMs = 5 * 60 * 1000) {
 async function claimIntegrationEvents({ limit = 20, workerId = 'worker', eventTypes = null } = {}) {
   const batch = Math.min(Math.max(1, limit), 200);
   const worker = workerId || 'worker';
+  // Historical backlog quarantine: never claim events created at/before the cutover watermark
+  // unless INTEGRATION_CLAIM_HISTORICAL=true (explicit ops override).
+  const allowHistorical = String(process.env.INTEGRATION_CLAIM_HISTORICAL || '').toLowerCase() === 'true';
+  const watermark = process.env.INTEGRATION_CLAIM_WATERMARK || '2026-11-24T00:00:00.000Z';
   return withClient(async (c) => {
     await c.query('BEGIN');
     try {
@@ -1221,12 +1225,17 @@ async function claimIntegrationEvents({ limit = 20, workerId = 'worker', eventTy
           ? `AND event_type = ANY($2::text[])`
           : `AND event_type <> 'inbound_email'`;
       const params = eventTypes && eventTypes.length ? [batch, eventTypes] : [batch];
+      const histFilter = allowHistorical
+        ? ''
+        : `AND created_at > $${params.length + 1}::timestamptz`;
+      if (!allowHistorical) params.push(watermark);
 
       const sel = await c.query(
         `SELECT id FROM integration_events
          WHERE status IN ('pending','retrying')
            AND (next_attempt_at IS NULL OR next_attempt_at <= now())
            ${typeFilter}
+           ${histFilter}
          ORDER BY created_at ASC
          FOR UPDATE SKIP LOCKED
          LIMIT $1`,

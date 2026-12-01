@@ -16,15 +16,14 @@ const HANDOVER_SECTION_CATALOG = [
   { key: 'buckets_oos', label: 'Buckets OOS', sort: 50 },
   { key: 'flash_vessel', label: 'Flash vessel', sort: 60 },
   { key: 'safety_spills', label: 'Safety / spills', sort: 70 },
-  { key: 'unit_conditions', label: 'Unit-specific conditions', sort: 80 },
   { key: 'important_information', label: 'Important information', sort: 90 },
   { key: 'upcoming_activities', label: 'Upcoming activities', sort: 100 },
   { key: 'mocs', label: 'MOCs', sort: 110 },
   { key: 'long_term_act', label: 'Long-term ACT', sort: 120 },
   { key: 'short_term_act', label: 'Short-term ACT', sort: 130 },
   { key: 'active_non_routine', label: 'Active non-routine items', sort: 140 },
-  { key: 'work_orders', label: 'Work-order rows', sort: 150 },
 ];
+// work_orders + unit_conditions are structured row tables (migration 029), not free-text sections.
 
 function catalogSections() {
   return HANDOVER_SECTION_CATALOG.slice();
@@ -192,15 +191,118 @@ async function getHandoverSections(handoverId) {
   return r.rows;
 }
 
+async function saveHandoverWorkOrders(handoverId, stationId, rows = []) {
+  const out = [];
+  let order = 0;
+  for (const row of rows || []) {
+    const woNumber = String(row.wo_number || row.woNumber || '').trim();
+    const description = String(row.description || '').trim();
+    if (!woNumber && !description) continue;
+    const r = await pool.query(
+      `INSERT INTO cr_handover_work_orders (
+         handover_id, station_id, sort_order, wo_number, description,
+         maintainx_wo_id, maintainx_wo_label_snapshot
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [
+        handoverId,
+        stationId,
+        order++,
+        woNumber,
+        description,
+        row.maintainx_wo_id || row.maintainxWoId || null,
+        row.maintainx_wo_label_snapshot || row.maintainxWoLabel || null,
+      ]
+    );
+    out.push(r.rows[0]);
+  }
+  return out;
+}
+
+async function saveHandoverUnitConditions(handoverId, stationId, rows = []) {
+  const out = [];
+  let order = 0;
+  for (const row of rows || []) {
+    const unitId = row.unit_id || row.unitId || null;
+    const nameSnap = String(row.unit_name_snapshot || row.unitName || '').trim();
+    const fluffed = String(row.fluffed || '').trim();
+    const oberlin = String(row.oberlin || '').trim();
+    const bypasses = String(row.bypasses || '').trim();
+    const notes = String(row.notes || '').trim();
+    if (!unitId && !nameSnap && !fluffed && !oberlin && !bypasses && !notes) continue;
+    if (unitId) {
+      const chk = await pool.query(
+        `SELECT id, name FROM cr_units WHERE id=$1 AND station_id=$2`,
+        [unitId, stationId]
+      );
+      if (!chk.rowCount) {
+        const err = new Error('Unit does not belong to this station');
+        err.code = 'CR_UNIT_STATION_MISMATCH';
+        err.status = 400;
+        throw err;
+      }
+      if (!nameSnap) row.unit_name_snapshot = chk.rows[0].name;
+    }
+    const r = await pool.query(
+      `INSERT INTO cr_handover_unit_conditions (
+         handover_id, station_id, sort_order, unit_id, unit_name_snapshot,
+         maintainx_asset_id, maintainx_asset_label_snapshot,
+         fluffed, oberlin, bypasses, notes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [
+        handoverId,
+        stationId,
+        order++,
+        unitId,
+        nameSnap || row.unit_name_snapshot || '',
+        row.maintainx_asset_id || row.maintainxAssetId || null,
+        row.maintainx_asset_label_snapshot || row.maintainxAssetLabel || null,
+        fluffed,
+        oberlin,
+        bypasses,
+        notes,
+      ]
+    );
+    out.push(r.rows[0]);
+  }
+  return out;
+}
+
+async function getHandoverWorkOrders(handoverId) {
+  const r = await pool.query(
+    `SELECT * FROM cr_handover_work_orders WHERE handover_id=$1 ORDER BY sort_order, created_at`,
+    [handoverId]
+  );
+  return r.rows;
+}
+
+async function getHandoverUnitConditions(handoverId) {
+  const r = await pool.query(
+    `SELECT * FROM cr_handover_unit_conditions WHERE handover_id=$1 ORDER BY sort_order, created_at`,
+    [handoverId]
+  );
+  return r.rows;
+}
+
 async function buildPrintableHandover(handoverId) {
   const h = await pool.query(`SELECT * FROM cr_handovers WHERE id=$1`, [handoverId]);
   if (!h.rowCount) return null;
   const sections = await getHandoverSections(handoverId);
+  let workOrders = [];
+  let unitConditions = [];
+  try {
+    workOrders = await getHandoverWorkOrders(handoverId);
+    unitConditions = await getHandoverUnitConditions(handoverId);
+  } catch {
+    workOrders = [];
+    unitConditions = [];
+  }
   const station = await pool.query(`SELECT id, key, name FROM cr_stations WHERE id=$1`, [h.rows[0].station_id]);
   return {
     handover: h.rows[0],
     station: station.rows[0] || null,
     sections,
+    work_orders: workOrders,
+    unit_conditions: unitConditions,
     section_catalog: catalogSections(),
     generated_at: nowIso(),
   };
@@ -433,6 +535,10 @@ module.exports = {
   updateActItem,
   saveHandoverSections,
   getHandoverSections,
+  saveHandoverWorkOrders,
+  saveHandoverUnitConditions,
+  getHandoverWorkOrders,
+  getHandoverUnitConditions,
   buildPrintableHandover,
   listImportantDates,
   createImportantDate,

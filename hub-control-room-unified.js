@@ -196,8 +196,25 @@
       .map((u) => ({ value: u.id, label: u.name }));
     select('crLogUnit', units, 'Station-wide');
     await loadEquipment();
+    try {
+      if (stationId) {
+        const roster = await api('/roster', 'GET', null, { station_id: stationId });
+        meta.roster = roster.roster || [];
+      } else meta.roster = [];
+    } catch {
+      meta.roster = [];
+    }
+    try {
+      const dir = await api('/directory', 'GET', null, { q: '' });
+      meta.directory = dir.employees || dir.users || dir.results || [];
+    } catch {
+      meta.directory = [];
+    }
+    fillEmployeeSelectors();
     buildQuickEntryGrid();
     await loadHandoverSectionFields();
+    if (!byId('crHoWoTable')?.querySelector('tbody tr')) addHoWoRow();
+    if (!byId('crHoUnitTable')?.querySelector('tbody tr')) addHoUnitRow();
   }
 
   async function refresh() {
@@ -250,10 +267,32 @@
       : '<p>No shift entries recorded for these filters.</p>';
   }
 
+  let boardCol = 'non_routine';
+
   async function refreshBoard() {
-    const kind = byId('crBoardKindFilter')?.value || '';
+    const kindFilter = byId('crBoardKindFilter')?.value || '';
+    const col = boardCol || kindFilter || 'non_routine';
+    if (['lessons_learned', 'known_issue', 'moc'].includes(col)) {
+      const r = await api('/notes', 'GET', null, { station_id: current.station.id, note_kind: col, open_only: 'true' });
+      byId('crBoardList').innerHTML = r.notes?.length
+        ? r.notes
+            .map(
+              (n) => `<div class="wos-ops-item">
+            <strong>${esc(n.title)}</strong>
+            <span class="wos-cr-pill">${esc(n.note_kind)}</span>
+            <span class="wos-cr-pill">${esc(n.urgency)}</span>
+            ${n.pinned ? '<span class="wos-cr-pill">Pinned</span>' : ''}
+            <p class="wos-cr-detail">${esc(n.body_text || '')}</p>
+          </div>`
+            )
+            .join('')
+        : '<p>No open items in this category.</p>';
+      return;
+    }
     const q = { station_id: current.station.id, open_only: 'true' };
-    if (kind) q.board_kind = kind;
+    if (col === 'pressing_point' || col === 'non_routine' || col === 'work_order' || col === 'operating_issue') {
+      q.board_kind = col;
+    } else if (kindFilter) q.board_kind = kindFilter;
     const r = await api('/board', 'GET', null, q);
     byId('crBoardList').innerHTML = r.items.length
       ? r.items
@@ -274,7 +313,101 @@
         </div>`
           )
           .join('')
-      : '<p>No board issues for this filter.</p>';
+      : '<p>No board issues for this category.</p>';
+  }
+
+  function fillEmployeeSelectors() {
+    const emails = [];
+    (meta.roster || []).forEach((m) => {
+      if (m.employee_email) emails.push(m.employee_email);
+    });
+    (meta.directory || []).forEach((d) => {
+      const em = d.email || d.userPrincipalName || d.mail;
+      if (em) emails.push(String(em).toLowerCase());
+    });
+    const uniq = [...new Set(emails)].sort();
+    const opts = uniq.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+    ['crHoDeparting', 'crHoIncoming'].forEach((id) => {
+      const el = byId(id);
+      if (!el) return;
+      const cur = el.value;
+      el.innerHTML = `<option value="">Select operator</option>${opts}`;
+      if (cur) el.value = cur;
+    });
+    const taskSel = byId('crTaskAssignees');
+    if (taskSel) {
+      const selected = new Set([...taskSel.selectedOptions].map((o) => o.value));
+      taskSel.innerHTML = opts;
+      [...taskSel.options].forEach((o) => {
+        if (selected.has(o.value)) o.selected = true;
+      });
+    }
+  }
+
+  function addHoWoRow(pre = {}) {
+    const tb = byId('crHoWoTable')?.querySelector('tbody');
+    if (!tb) return;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><input name="wo_number" value="${esc(pre.wo_number || '')}" maxlength="80"></td>
+      <td><input name="description" value="${esc(pre.description || '')}" maxlength="500"></td>
+      <td><button type="button" data-cr-rm-row>Remove</button></td>`;
+    tb.appendChild(tr);
+  }
+
+  function addHoUnitRow(pre = {}) {
+    const tb = byId('crHoUnitTable')?.querySelector('tbody');
+    if (!tb) return;
+    const units = (meta.units || [])
+      .filter((u) => !stationId || u.station_id === stationId)
+      .map((u) => `<option value="${esc(u.id)}" ${pre.unit_id === u.id ? 'selected' : ''}>${esc(u.name)}</option>`)
+      .join('');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><select name="unit_id"><option value="">Select unit</option>${units}</select></td>
+      <td><input name="fluffed" value="${esc(pre.fluffed || '')}" maxlength="120"></td>
+      <td><input name="oberlin" value="${esc(pre.oberlin || '')}" maxlength="120"></td>
+      <td><input name="bypasses" value="${esc(pre.bypasses || '')}" maxlength="120"></td>
+      <td><input name="notes" value="${esc(pre.notes || '')}" maxlength="500"></td>
+      <td><button type="button" data-cr-rm-row>Remove</button></td>`;
+    tb.appendChild(tr);
+  }
+
+  function collectHoWorkOrders() {
+    const rows = [];
+    byId('crHoWoTable')
+      ?.querySelectorAll('tbody tr')
+      .forEach((tr) => {
+        const wo_number = tr.querySelector('[name=wo_number]')?.value || '';
+        const description = tr.querySelector('[name=description]')?.value || '';
+        if (String(wo_number).trim() || String(description).trim()) rows.push({ wo_number, description });
+      });
+    return rows;
+  }
+
+  function collectHoUnitConditions() {
+    const rows = [];
+    byId('crHoUnitTable')
+      ?.querySelectorAll('tbody tr')
+      .forEach((tr) => {
+        const unit_id = tr.querySelector('[name=unit_id]')?.value || null;
+        const unit = (meta.units || []).find((u) => u.id === unit_id);
+        const fluffed = tr.querySelector('[name=fluffed]')?.value || '';
+        const oberlin = tr.querySelector('[name=oberlin]')?.value || '';
+        const bypasses = tr.querySelector('[name=bypasses]')?.value || '';
+        const notes = tr.querySelector('[name=notes]')?.value || '';
+        if (unit_id || fluffed || oberlin || bypasses || notes) {
+          rows.push({
+            unit_id: unit_id || null,
+            unit_name_snapshot: unit?.name || '',
+            maintainx_asset_id: unit?.maintainx_asset_id || null,
+            maintainx_asset_label_snapshot: unit?.maintainx_asset_label || unit?.name || null,
+            fluffed,
+            oberlin,
+            bypasses,
+            notes,
+          });
+        }
+      });
+    return rows;
   }
 
   async function refreshNotes() {
@@ -641,10 +774,13 @@
         e.preventDefault();
         safe(async () => {
           const b = formToData(e.target);
-          const emails = String(b.assignee_emails || '')
-            .split(',')
-            .map((x) => x.trim())
-            .filter(Boolean);
+          const sel = byId('crTaskAssignees');
+          const emails = sel
+            ? [...sel.selectedOptions].map((o) => o.value).filter(Boolean)
+            : String(b.assignee_emails || '')
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean);
           const created = await api('/tasks', 'POST', {
             title: b.title,
             description: b.description,
@@ -684,13 +820,33 @@
             incoming_operator_email: b.incoming_operator_email || null,
             shift_label: b.shift_label || null,
             sections,
+            work_orders: collectHoWorkOrders(),
+            unit_conditions: collectHoUnitConditions(),
             complete_outgoing_shift: e.target.elements.complete_outgoing_shift?.checked || false,
           });
           e.target.reset();
+          byId('crHoWoTable').querySelector('tbody').innerHTML = '';
+          byId('crHoUnitTable').querySelector('tbody').innerHTML = '';
+          addHoWoRow();
+          addHoUnitRow();
           await loadHandoverSectionFields();
+          fillEmployeeSelectors();
           await refreshSub();
         });
       });
+      byId('crHoWoAdd')?.addEventListener('click', () => addHoWoRow());
+      byId('crHoUnitAdd')?.addEventListener('click', () => addHoUnitRow());
+      byId('crHandoverForm')?.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-cr-rm-row]');
+        if (rm) rm.closest('tr')?.remove();
+      });
+      document.querySelectorAll('[data-cr-board-col]').forEach((btn) =>
+        btn.addEventListener('click', () => {
+          boardCol = btn.dataset.crBoardCol;
+          document.querySelectorAll('[data-cr-board-col]').forEach((b) => b.classList.toggle('is-active', b === btn));
+          safe(refreshBoard);
+        })
+      );
 
       byId('crCoverageForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -815,9 +971,26 @@
             const sections = (doc.sections || [])
               .map((s) => `<h3>${esc(s.section_label)}</h3><p>${esc(s.body_text).replace(/\n/g, '<br>')}</p>`)
               .join('');
+            const woRows = (doc.work_orders || [])
+              .map((w) => `<tr><td>${esc(w.wo_number)}</td><td>${esc(w.description)}</td><td>${esc(w.maintainx_wo_label_snapshot || w.maintainx_wo_id || '')}</td></tr>`)
+              .join('');
+            const unitRows = (doc.unit_conditions || [])
+              .map(
+                (u) =>
+                  `<tr><td>${esc(u.unit_name_snapshot)}</td><td>${esc(u.fluffed)}</td><td>${esc(u.oberlin)}</td><td>${esc(u.bypasses)}</td><td>${esc(u.notes)}</td></tr>`
+              )
+              .join('');
+            const payload = doc.handover?.payload || {};
+            const carry =
+              `<h3>Carry-forward</h3><ul>` +
+              `<li>Non-routine: ${esc((payload.active_non_routine || []).length)}</li>` +
+              `<li>ACT items: ${esc((payload.open_act_items || []).length)}</li>` +
+              `<li>MOCs: ${esc((payload.open_mocs || []).length)}</li>` +
+              `<li>Unresolved tasks: ${esc((payload.unfinished_tasks || []).length)}</li>` +
+              `</ul>`;
             openPrintWindow(
               'Handover',
-              `<h1>Station handover — ${esc(doc.station?.name || '')}</h1><p class="muted">${esc(format(doc.handover?.outgoing_at))} · ${esc(doc.handover?.shift_label || '')}</p><p><strong>Departing:</strong> ${esc(doc.handover?.departing_operator_email || doc.handover?.outgoing_by)} · <strong>Incoming:</strong> ${esc(doc.handover?.incoming_operator_email || '')}</p><p>${esc(doc.handover?.outgoing_note || '')}</p>${sections}`
+              `<h1>Station handover — ${esc(doc.station?.name || '')}</h1><p class="muted">${esc(format(doc.handover?.outgoing_at))} · ${esc(doc.handover?.shift_label || '')}</p><p><strong>Departing:</strong> ${esc(doc.handover?.departing_operator_email || doc.handover?.outgoing_by)} · <strong>Incoming:</strong> ${esc(doc.handover?.incoming_operator_email || '')}</p><p>${esc(doc.handover?.outgoing_note || '')}</p>${sections}<h3>Work orders</h3><table><thead><tr><th>WO #</th><th>Description</th><th>Snapshot</th></tr></thead><tbody>${woRows || '<tr><td colspan="3">None</td></tr>'}</tbody></table><h3>Unit conditions</h3><table><thead><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th></tr></thead><tbody>${unitRows || '<tr><td colspan="5">None</td></tr>'}</tbody></table>${carry}`
             );
           });
         if (u) {

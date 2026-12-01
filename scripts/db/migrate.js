@@ -45,9 +45,14 @@ async function migrateDatabase(url, options = {}) {
       if (already.rowCount) continue;
       const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
       console.log(`[db:migrate] applying ${file}`);
+      // Strip nested BEGIN/COMMIT from migration files so DDL + schema_migrations
+      // bookkeeping share one atomic transaction (Postgres does not nest transactions).
+      const sqlBody = String(sql)
+        .replace(/^\s*BEGIN\s*;/im, '')
+        .replace(/\bCOMMIT\s*;\s*$/im, '');
       await client.query('BEGIN');
       try {
-        await client.query(sql);
+        await client.query(sqlBody);
         await client.query('INSERT INTO schema_migrations (id) VALUES ($1)', [id]);
         await client.query('COMMIT');
       } catch (err) {

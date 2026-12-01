@@ -303,7 +303,86 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
     } catch {
       submissions = [];
     }
-    return res.status(200).json({ ok: true, vendor: view, submissions });
+    const upload = require('../upload-storage');
+    const agreements = Array.isArray(mine.assignedAgreements)
+      ? mine.assignedAgreements
+      : Array.isArray(view.assignedAgreements)
+        ? view.assignedAgreements
+        : [];
+    const documents = Array.isArray(mine.releasedDocuments)
+      ? mine.releasedDocuments
+      : Array.isArray(view.releasedDocuments)
+        ? view.releasedDocuments
+        : [];
+    const corrections = Array.isArray(mine.requestedCorrections)
+      ? mine.requestedCorrections
+      : [];
+    return res.status(200).json({
+      ok: true,
+      vendor: view,
+      submissions,
+      agreements,
+      documents,
+      corrections,
+      upload: { enabled: upload.uploadsEnabled() },
+    });
+  }
+
+  // ---------- External: isolated document upload (disabled until configured) ----------
+  if (path === '/vendor/workspace/uploads' || path === '/vendor/workspace/uploads/') {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    const resolved = await sessions.resolveVendorSession(req);
+    if (!resolved) return jsonError(res, 401, 'VENDOR_AUTH_REQUIRED', 'Vendor session required');
+    const mine = typeof vendorStore.getVendorRecordById === 'function'
+      ? await vendorStore.getVendorRecordById(resolved.vendorId)
+      : null;
+    if (!mine) return jsonError(res, 404, 'VENDOR_NOT_FOUND', 'Vendor record not found');
+    try {
+      assertVendorCompanyScope(resolved.vendorId, mine.id);
+    } catch (err) {
+      return jsonError(res, 403, err.code || 'VENDOR_SCOPE_DENIED', 'Not authorized for that vendor');
+    }
+    const body = readJsonBody(req);
+    const upload = require('../upload-storage');
+    try {
+      const raw = Buffer.from(String(body.contentBase64 || ''), 'base64');
+      const stored = await upload.putObject({
+        vendorId: resolved.vendorId,
+        contactId: resolved.contact?.id || null,
+        fileName: body.fileName || 'upload.bin',
+        contentType: body.contentType || 'application/octet-stream',
+        body: raw,
+      });
+      const ext = require('../external-submissions');
+      const row = await ext.saveSubmission({
+        vendorId: resolved.vendorId,
+        contactId: resolved.contact?.id || null,
+        vendorRef: mine.refNumber || mine.ref || String(resolved.vendorId),
+        kind: ext.MESSAGE_KINDS.VENDOR_DOCUMENT_UPLOADED,
+        status: 'submitted',
+        payload: {
+          doc_type: body.docType || 'other',
+          notes: body.notes || '',
+          file_name: body.fileName || null,
+        },
+        objectKey: stored.objectKey,
+        contentType: stored.contentType,
+        sha256: stored.sha256,
+        idempotencyKey: body.idempotencyKey || `upload:${stored.sha256}`,
+      });
+      return res.status(201).json({
+        ok: true,
+        submission: {
+          id: row.id,
+          kind: row.kind,
+          status: row.status,
+          object_key: stored.objectKey,
+          sha256: stored.sha256,
+        },
+      });
+    } catch (err) {
+      return jsonError(res, err.status || 400, err.code || 'UPLOAD_FAILED', err.message || 'Upload failed');
+    }
   }
 
   // ---------- External: vendor-scoped draft/submit (pending employee review) ----------
@@ -377,7 +456,7 @@ async function handleVendorIdentityRoute(path, req, res, deps) {
           updated_at: row.updated_at,
           submitted_at: row.submitted_at,
         },
-        note: 'Submissions remain pending employee review. Vendors cannot approve themselves.',
+        note: 'Submitted for review.',
       });
     } catch (err) {
       return jsonError(res, err.status || 400, err.code || 'SUBMISSION_FAILED', err.message || 'Submission failed');
@@ -561,7 +640,13 @@ function isVendorIdentityPublicPath(pathOnly) {
     pathOnly === '/vendor/workspace' ||
     pathOnly === '/vendor/workspace/' ||
     pathOnly === '/vendor/workspace/submissions' ||
-    pathOnly === '/vendor/workspace/submissions/'
+    pathOnly === '/vendor/workspace/submissions/' ||
+    pathOnly === '/vendor/workspace/uploads' ||
+    pathOnly === '/vendor/workspace/uploads/' ||
+    pathOnly === '/vendor/workspace/agreements' ||
+    pathOnly === '/vendor/workspace/agreements/' ||
+    pathOnly === '/vendor/workspace/documents' ||
+    pathOnly === '/vendor/workspace/documents/'
   );
 }
 

@@ -74,6 +74,17 @@ function createPostgresStore() {
     return s.rows[0]?.id || null;
   }
 
+  async function assertUnitBelongsToStation(unitId, stationId) {
+    if (!unitId) return;
+    const r = await pool.query(`SELECT id FROM cr_units WHERE id=$1 AND station_id=$2`, [unitId, stationId]);
+    if (!r.rowCount) {
+      const err = new Error('Unit does not belong to this station');
+      err.code = 'CR_UNIT_STATION_MISMATCH';
+      err.status = 400;
+      throw err;
+    }
+  }
+
   async function getCurrentShiftContext(stationId, actorEmail, client = null) {
     const db = client || pool;
     const now = new Date();
@@ -82,17 +93,8 @@ function createPostgresStore() {
     const station = (await db.query('SELECT * FROM cr_stations WHERE id=$1', [st])).rows[0];
     if (!station) return emptyBootstrap(actorEmail);
 
-    // Expire overdue "active" shifts so they are not treated as current.
-    await db.query(
-      `UPDATE cr_shifts
-       SET status = 'completed', updated_at = now()
-       WHERE station_id = $1
-         AND status = 'active'
-         AND ends_at IS NOT NULL
-         AND ends_at <= $2::timestamptz`,
-      [st, now.toISOString()]
-    );
-
+    // Read-only: never UPDATE/INSERT on GET /current. Expired "active" rows are
+    // filtered out here; completion is performed only by explicit lifecycle paths.
     const shiftRow = (
       await db.query(
         `SELECT * FROM cr_shifts
@@ -276,6 +278,9 @@ function createPostgresStore() {
   }
 
   async function createLog(input) {
+    if (input.unit_id) {
+      await assertUnitBelongsToStation(input.unit_id, input.station_id);
+    }
     return tx(async (c) => {
       const id = generateId();
       const baseParams = [
@@ -472,6 +477,9 @@ function createPostgresStore() {
   }
 
   async function createBoard(input) {
+    if (input.unit_id) {
+      await assertUnitBelongsToStation(input.unit_id, input.station_id);
+    }
     const affected = Array.isArray(input.affected_units)
       ? input.affected_units
       : String(input.affected_units || '')
@@ -669,11 +677,32 @@ function createPostgresStore() {
     incoming_operator_email = null,
     shift_label = null,
     sections = null,
+    work_orders = null,
+    unit_conditions = null,
   }) {
     const logs = (await pool.query(`SELECT * FROM cr_shift_logs WHERE shift_id=$1`, [outgoing_shift_id])).rows;
     const board = (await pool.query(`SELECT * FROM cr_board_items WHERE station_id=$1`, [station_id])).rows;
     const tasks = (await pool.query(`SELECT * FROM cr_tasks WHERE station_id=$1`, [station_id])).rows;
-    const payload = buildHandoverPayload({ logs, board, tasks });
+    let actItems = [];
+    let notes = [];
+    try {
+      actItems = (
+        await pool.query(
+          `SELECT * FROM cr_act_items WHERE station_id=$1 AND status IN ('Open','In Progress')`,
+          [station_id]
+        )
+      ).rows;
+      notes = (
+        await pool.query(
+          `SELECT * FROM cr_station_notes WHERE station_id=$1 AND status IN ('Open','Monitoring')`,
+          [station_id]
+        )
+      ).rows;
+    } catch {
+      actItems = [];
+      notes = [];
+    }
+    const payload = buildHandoverPayload({ logs, board, tasks, actItems, notes });
     const r = await pool.query(
       `INSERT INTO cr_handovers (
          outgoing_shift_id, incoming_shift_id, station_id, outgoing_note, outgoing_by, payload,
@@ -692,13 +721,19 @@ function createPostgresStore() {
       ]
     );
     const handover = r.rows[0];
+    const parity = require('./parity');
     if (sections && typeof sections === 'object') {
       try {
-        const parity = require('./parity');
         await parity.saveHandoverSections(handover.id, station_id, sections);
       } catch {
         // Sections table may not exist until migration 026 is applied.
       }
+    }
+    if (Array.isArray(work_orders) && work_orders.length) {
+      await parity.saveHandoverWorkOrders(handover.id, station_id, work_orders);
+    }
+    if (Array.isArray(unit_conditions) && unit_conditions.length) {
+      await parity.saveHandoverUnitConditions(handover.id, station_id, unit_conditions);
     }
     return handover;
   }

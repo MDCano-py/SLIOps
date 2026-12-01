@@ -59,30 +59,57 @@ function detectCoverageGaps(assignments, dayStart, dayEnd, stationId) {
   return gaps;
 }
 
-function buildHandoverPayload({ logs = [], board = [], tasks = [] }) {
+function buildHandoverPayload({ logs = [], board = [], tasks = [], actItems = [], notes = [] } = {}) {
   const importantLogs = logs.filter(
     (l) => l.priority === 'Attention' || l.priority === 'Urgent' || l.carryover || l.follow_up
   );
   const openBoard = board.filter((b) => b.status !== 'Resolved');
   const openTasks = tasks.filter((t) => t.status === 'Open' || t.status === 'In Progress');
+  const openAct = (actItems || []).filter((a) => a.status === 'Open' || a.status === 'In Progress');
+  const openNotes = (notes || []).filter((n) => n.status === 'Open' || n.status === 'Monitoring');
+  const nonRoutine = openBoard.filter((b) => b.board_kind === 'non_routine' || !b.board_kind);
+  const mocs = openNotes.filter((n) => n.note_kind === 'moc');
   return {
     important_logs: importantLogs.map((l) => l.id),
     attention_urgent_logs: logs.filter((l) => l.priority === 'Attention' || l.priority === 'Urgent').map((l) => l.id),
     unresolved_board: openBoard.map((b) => b.id),
     unfinished_tasks: openTasks.map((t) => t.id),
     carryover_logs: logs.filter((l) => l.carryover).map((l) => l.id),
+    active_non_routine: nonRoutine.map((b) => ({
+      id: b.id,
+      title: b.title,
+      board_kind: b.board_kind || null,
+      status: b.status,
+    })),
+    open_act_items: openAct.map((a) => ({
+      id: a.id,
+      title: a.title,
+      horizon: a.horizon,
+      urgency: a.urgency,
+      status: a.status,
+    })),
+    open_mocs: mocs.map((n) => ({
+      id: n.id,
+      title: n.title,
+      urgency: n.urgency,
+      status: n.status,
+    })),
     maintainx_refs: [
       ...logs.filter((l) => l.maintainx_asset_id || l.maintainx_wo_id).map((l) => ({
         type: 'log',
         id: l.id,
         asset: l.maintainx_asset_id || null,
         wo: l.maintainx_wo_id || null,
+        asset_label: l.maintainx_asset_label || null,
+        wo_label: l.maintainx_wo_label || null,
       })),
       ...openBoard.filter((b) => b.maintainx_asset_id || b.maintainx_wo_id).map((b) => ({
         type: 'board',
         id: b.id,
         asset: b.maintainx_asset_id || null,
         wo: b.maintainx_wo_id || null,
+        asset_label: b.maintainx_asset_label || null,
+        wo_label: b.maintainx_wo_label || null,
       })),
     ],
   };

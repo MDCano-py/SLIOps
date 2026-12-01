@@ -15,10 +15,13 @@ const MESSAGE_KINDS = Object.freeze({
   VENDOR_FORM_SUBMITTED: 'vendor.form.submitted',
   VENDOR_DOCUMENT_UPLOADED: 'vendor.document.uploaded',
   VENDOR_CORRECTION_RESPONSE: 'vendor.correction.response',
+  VENDOR_SESSION_REVOKED: 'vendor.session.revoked',
   WOS_STATUS_UPDATE: 'wos.status.update',
   WOS_DOCUMENT_AVAILABLE: 'wos.document.available',
   WOS_SIGNING_INVITE: 'wos.signing.invite',
   WOS_SUBMISSION_RECEIPT: 'wos.submission.receipt',
+  WOS_CORRECTION_REQUEST: 'wos.correction.request',
+  WOS_SIGNING_EVIDENCE: 'wos.signing.evidence',
 });
 
 const INBOUND_KINDS = new Set([
@@ -28,6 +31,7 @@ const INBOUND_KINDS = new Set([
   MESSAGE_KINDS.VENDOR_FORM_SUBMITTED,
   MESSAGE_KINDS.VENDOR_DOCUMENT_UPLOADED,
   MESSAGE_KINDS.VENDOR_CORRECTION_RESPONSE,
+  MESSAGE_KINDS.VENDOR_SESSION_REVOKED,
 ]);
 
 const OUTBOUND_KINDS = new Set([
@@ -35,6 +39,8 @@ const OUTBOUND_KINDS = new Set([
   MESSAGE_KINDS.WOS_DOCUMENT_AVAILABLE,
   MESSAGE_KINDS.WOS_SIGNING_INVITE,
   MESSAGE_KINDS.WOS_SUBMISSION_RECEIPT,
+  MESSAGE_KINDS.WOS_CORRECTION_REQUEST,
+  MESSAGE_KINDS.WOS_SIGNING_EVIDENCE,
 ]);
 
 function err(code, message, status = 400) {

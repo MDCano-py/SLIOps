@@ -35,13 +35,13 @@
 | 12 | Long-term ACT | `#hoLongTerm` + ACT | Implemented | `cr_act_items` horizon=long | ACT tab | `/act-items` | `cr_act_items` | task_manage | Carry across shifts |
 | 13 | Short-term ACT + urgency | `#hoShortTerm` + urgent | Implemented | horizon=short + urgency | ACT tab | `/act-items` | urgency | task_manage | Urgency sorts first |
 | 14 | Active non-routine items | Auto-include preview | Implemented | Open board filter + handover section | Board + handover section | board list | board_kind | view | Open-only filter |
-| 15 | Work-order rows | `#hoWorkOrdersTable` | Partial | MX WO fields on logs/board + section text | Equipment/WO fields | existing MX cols | log/board | log/board | WO id stored; live MX status optional |
+| 15 | Work-order rows | `#hoWorkOrdersTable` | Implemented | Structured `cr_handover_work_orders` + UI table | `#crHoWoTable` | handover POST `work_orders` | mig 029 | handover | `handover-structured.test.js` PASS; live PG insert pending deploy |
 | 16 | Mechanical / OOS | `#hoMechanical` | Implemented | Section key | Handover textarea | sections | section_key | handover | Print round-trip |
 | 17 | Sub valves / bypasses | `#hoSubValves` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
 | 18 | Buckets OOS | `#hoBuckets` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
 | 19 | Flash vessel | `#hoFlash` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
 | 20 | Safety / spills | `#hoSafety` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
-| 21 | Unit-specific conditions | `#hoUnitsTable` | Partial | Free-text `unit_conditions` section (+ unit filter on logs) | Handover section | sections | section + unit_id | handover | Structured fluffed/Oberlin grid not cloned 1:1 |
+| 21 | Unit-specific conditions | `#hoUnitsTable` | Implemented | Structured `cr_handover_unit_conditions` (Fluffed/Oberlin/Bypasses) with unit + MX snapshots | `#crHoUnitTable` | handover POST `unit_conditions` | mig 029 | handover | Unit↔station validated; snapshots preserve labels; live PG pending |
 | 22 | Important information | `#hoImportant` | Implemented | Section + note kind | Handover / notes | sections/notes | both | handover | In print |
 | 23 | Upcoming activities | `#hoUpcoming` | Implemented | Section + important dates | Handover + Ops Calendar tab | sections + dates API | `cr_important_dates` | handover/schedule | Dates list |
 | 24 | MOCs (handover) | `#hoMocs` | Implemented | Section + notes | Handover / notes | both | both | handover/supervisor | Linked when present |
@@ -68,12 +68,24 @@
 - SOPs and day/night schedule editing remain in Operations Hub modules that share the same authenticated Control Room data plane.
 - Prototype identity picker, theme demo, and localStorage stores are intentionally excluded.
 
-## Remaining gaps (non-blocking for mandatory scope)
+## Test results (this reconciliation)
 
-1. Unit conditions table columns (Fluffed / Oberlin / Bypasses) remain free-text section rather than multi-row grid UI.
-2. Working Board four-column kanban chrome vs filtered list + Notes tab (functional parity yes; visual layout differs).
-3. Live MaintainX WO status refresh on board cards is optional and mapping-dependent.
-4. Interface screenshots require a provisioned station + migration apply on a non-prod browser session (see `SCREENSHOTS.md`).
+| Test | Result |
+|---|---|
+| `node --test scripts/control-room/shift-lifecycle.test.js` | PASS |
+| `node --test scripts/control-room/handover-structured.test.js` | PASS |
+| `npm run maintainx:test` | PASS (when run) |
+| `node scripts/security/vendor-bridge-acceptance-test.js` | PASS |
+| `node scripts/security/vendor-bridge-e2e-test.js` | PASS |
+| Live PostgreSQL migrate 026–029 + HTTP CR suite | **Not run** (no live DB/EC2 writes) |
+| Isolated browser Control Room session | **Not run** (no fake stations; staging session required) |
+
+## Remaining gaps
+
+1. Working Board uses category buttons + filtered lists rather than four simultaneous kanban columns.
+2. Live MaintainX WO status refresh on board cards is optional and mapping-dependent.
+3. Chemical Logistics embedded tab init remains outstanding (separate from Shift Log parity).
+4. Interface screenshots require a provisioned station + migrations on non-prod (see `SCREENSHOTS.md`).
 
 ## Non-goals
 
