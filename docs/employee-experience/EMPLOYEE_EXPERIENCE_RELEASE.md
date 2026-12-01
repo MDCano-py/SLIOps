@@ -2,8 +2,8 @@
 
 ## Final commit
 
-See `git rev-parse HEAD` after the employee-experience commit on  
-`integration/wos-maintainx-operational-intelligence`.
+Final RC commit: `11efaf4adb247f0373f0dc911b8ad86c8ad047ab`  
+Branch: `integration/wos-maintainx-operational-intelligence`
 
 Prior tips preserved:
 
@@ -13,6 +13,7 @@ Prior tips preserved:
 | Schedule import | `0ce72f4` |
 | Equipment inheritance | `a4d92c7` |
 | Prior tip before this pass | `71bd2df` |
+| Employee-experience RC | `11efaf4` |
 
 ## Changed source inventory (this pass)
 
@@ -41,11 +42,11 @@ Preserved without rewrite: schedule import (031), production-unit inheritance (0
 
 | Suite | Result |
 |---|---|
-| `node --test scripts/maintainx/inventory.test.js` | Run at commit |
-| `node --test scripts/control-room/schedule-import.test.js` | Prior **11/11 PASS** |
-| `npm run platform:verify` | Run at commit |
-| `npm run security:control-room-test` | Prior **76/76 PASS**; re-run at commit |
-| `node scripts/ui/employee-experience-smoke.mjs` | Static + Playwright DOM |
+| `node --test scripts/maintainx/inventory.test.js` | **16/16 PASS** |
+| `node --test scripts/control-room/schedule-import.test.js` | **11/11 PASS** |
+| `npm run platform:verify` | **PASS** |
+| `npm run security:control-room-test` | **76/76 PASS** |
+| `node scripts/ui/employee-experience-smoke.mjs` | **16/16 PASS** (Playwright DOM + local screenshots; gitignored) |
 | Schedule import PG harness | **NOT RUN** — needs disposable DB (`SLIOPS_TEST_DATABASE_URL` with `_test` name) |
 | Authenticated Appgate browser E2E | **NOT RUN** — no Appgate session in this environment |
 | Live MaintainX sync | **NOT RUN** — no live MX contact |

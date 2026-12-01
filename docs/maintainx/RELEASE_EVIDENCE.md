@@ -10,7 +10,7 @@
 | Implementation commit | `7181b15177e820d8d7ba21e8805b85572f8745fb` |
 | Schedule-import commit | `0ce72f40b76a0465023a3f70c1945fa90c23a1b2` |
 | Production-unit equipment inheritance | `a4d92c793405622caf799d14b15727518bd2bd1e` |
-| Employee-experience RC | See tip after employee-experience commit |
+| Employee-experience RC | `11efaf4adb247f0373f0dc911b8ad86c8ad047ab` |
 | Prior tip before schedule import | `b50311d63bf3d6f159964b51fbfa82c0c0801edf` |
 | Base lineage | `33fb7ad` → … → `0ce72f4` → `a4d92c7` → `71bd2df` → employee-experience RC |
 
