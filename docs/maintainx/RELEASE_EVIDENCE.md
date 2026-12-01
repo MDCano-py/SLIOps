@@ -9,8 +9,9 @@
 | Stale evidence SHA | `a4020a78ae797adbd36157cedb839984d7195fec` — **not** an ancestor of `f9ef175` (amended/orphaned tip). Treat as stale documentation, not the tested baseline. |
 | Implementation commit | `7181b15177e820d8d7ba21e8805b85572f8745fb` |
 | Schedule-import commit | `0ce72f40b76a0465023a3f70c1945fa90c23a1b2` |
+| Production-unit equipment inheritance | `a4d92c793405622caf799d14b15727518bd2bd1e` |
 | Prior tip before schedule import | `b50311d63bf3d6f159964b51fbfa82c0c0801edf` |
-| Base lineage | `33fb7ad` → CR parity → `7181b15` → `b50311d` → schedule import `0ce72f4` |
+| Base lineage | `33fb7ad` → CR parity → `7181b15` → `b50311d` → schedule import `0ce72f4` → equipment inherit `a4d92c7` |
 
 ## 2. Deliverables
 
