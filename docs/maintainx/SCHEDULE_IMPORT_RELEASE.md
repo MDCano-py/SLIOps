@@ -2,7 +2,7 @@
 
 ## Implementation SHA
 
-See `git rev-parse HEAD` after the schedule-import commit. Prior readiness tip: `b50311d…`.
+Schedule-import commit: `0ce72f4`. Prior readiness tip: `b50311d`.
 
 ## Deliverables checklist (§45)
 

@@ -8,8 +8,9 @@
 | Prior tip (start of this pass) | `f9ef17583eb53f5492b072be014f32fff865acf4` |
 | Stale evidence SHA | `a4020a78ae797adbd36157cedb839984d7195fec` — **not** an ancestor of `f9ef175` (amended/orphaned tip). Treat as stale documentation, not the tested baseline. |
 | Implementation commit | `7181b15177e820d8d7ba21e8805b85572f8745fb` |
-| Branch tip (includes evidence SHA docs) | `a803f1e7fa9cf0740dc2738edcba626a3cc0340c` |
-| Base lineage | `33fb7ad` (audit archive) → Control Room parity → `f9ef175` → this reconciliation commit |
+| Schedule-import commit | `0ce72f40b76a0465023a3f70c1945fa90c23a1b2` |
+| Prior tip before schedule import | `b50311d63bf3d6f159964b51fbfa82c0c0801edf` |
+| Base lineage | `33fb7ad` → CR parity → `7181b15` → `b50311d` → schedule import `0ce72f4` |
 
 ## 2. Deliverables
 
