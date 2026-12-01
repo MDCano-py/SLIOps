@@ -129,15 +129,38 @@ test('Meta includes categories for Unified Operations shell', async () => {
   assert.ok(Array.isArray(r.data.categories) && r.data.categories.length > 0);
 });
 
-test('Log acknowledge alias uses authenticated actor', async () => {
+test('GET current does not create a shift when stations exist', async () => {
   process.env.CONTROL_ROOM_MEMORY_SEED = '1';
   resetControlRoomStoreForTests(createMemoryStore());
   const current = await call('/hub/control-room/current', 'GET');
   assert.equal(current.statusValue, 200);
+  assert.ok(current.data.station);
+  assert.equal(current.data.shift, null);
+  assert.equal(current.data.assignments.length, 0);
+});
+
+test('Log acknowledge alias uses authenticated actor', async () => {
+  process.env.CONTROL_ROOM_MEMORY_SEED = '1';
+  resetControlRoomStoreForTests(createMemoryStore());
+  const meta = await call('/hub/control-room/meta', 'GET');
+  assert.equal(meta.statusValue, 200);
+  const stationId = meta.data.stations[0].id;
+  const start = new Date();
+  const end = new Date(start.getTime() + 8 * 3600 * 1000);
+  const started = await call('/hub/control-room/shifts/start', 'POST', manager, {
+    body: {
+      station_id: stationId,
+      name: 'Ack Test Shift',
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+    },
+  });
+  assert.equal(started.statusValue, 201);
+  assert.ok(started.data.shift?.id);
   const created = await call('/hub/control-room/logs', 'POST', staff, {
     body: {
-      station_id: current.data.station.id,
-      shift_id: current.data.shift.id,
+      station_id: stationId,
+      shift_id: started.data.shift.id,
       summary: 'Unified ack path',
       category: 'Operations',
       priority: 'Attention',

@@ -125,7 +125,34 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     const body = { stations, units, categories };
     // Store kind is a diagnostic — only for hub/admin
     if (hasElevated(permissions)) body.store = store.kind;
+    // Attach mapped MaintainX equipment when inventory tables/mappings exist.
+    if (q.station_id) {
+      try {
+        const { getStationEquipment } = require('../maintainx-inventory/mapping');
+        body.equipment = await getStationEquipment(q.station_id);
+      } catch {
+        body.equipment = { locations: [], assets: [], unavailable: true };
+      }
+    }
     return json(res, 200, body);
+  }
+
+  // GET /hub/control-room/equipment — mapped MaintainX inventory for a station
+  if (path === '/hub/control-room/equipment' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!q.station_id || !isUuid(q.station_id)) {
+      return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    }
+    try {
+      const { getStationEquipment } = require('../maintainx-inventory/mapping');
+      return json(res, 200, await getStationEquipment(q.station_id));
+    } catch (err) {
+      return json(res, err.status || 503, {
+        error: err.message || 'Equipment mapping unavailable',
+        code: err.code || 'MX_EQUIPMENT_UNAVAILABLE',
+      });
+    }
   }
 
   // POST /hub/control-room/stations — authorized bootstrap (no fake defaults)
@@ -185,24 +212,43 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     }
   }
 
-  // POST /hub/control-room/shifts/ensure — ensure active shift + assignment
+  // POST /hub/control-room/shifts/ensure — explicit authorized ensure (never used by GET)
   if (path === '/hub/control-room/shifts/ensure' && method === 'POST') {
-    if (!requireActor()) return true;
-    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    if (!requirePerm(CONTROL_ROOM_PERMS.scheduleManage)) return true;
     const body = parseBody(req) || {};
-    const ctxShift = await store.ensureActiveShift({
-      stationId: body.station_id || q.station_id,
-      actorEmail,
-      startsAt: body.starts_at,
-      endsAt: body.ends_at,
-      name: body.name,
-    });
-    recordSecurityAudit('control_room.shift_ensure', {
-      actor: actorEmail,
-      shift_id: ctxShift.shift?.id,
-      station_id: ctxShift.station?.id,
-    });
-    return json(res, 200, ctxShift);
+    const stationId = body.station_id || q.station_id;
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    }
+    try {
+      const ctxShift = await store.createActiveShift({
+        stationId,
+        actorEmail,
+        startsAt: body.starts_at,
+        endsAt: body.ends_at,
+        name: body.name,
+        assignOperatorEmail: body.assign_operator_email || null,
+      });
+      if (ctxShift.needs_bootstrap) {
+        return json(res, 409, {
+          error: 'Control Room stations not bootstrapped',
+          code: 'CR_NEEDS_BOOTSTRAP',
+          message: ctxShift.bootstrap_message,
+        });
+      }
+      recordSecurityAudit('control_room.shift_ensure', {
+        actor: actorEmail,
+        shift_id: ctxShift.shift?.id,
+        station_id: ctxShift.station?.id,
+      });
+      return json(res, 200, ctxShift);
+    } catch (err) {
+      return json(res, err.status || 400, {
+        error: err.message,
+        code: err.code || 'CR_SHIFT_ENSURE_FAILED',
+        overlaps: err.overlaps,
+      });
+    }
   }
 
   // POST /hub/control-room/shifts/start — supervisor/scheduler starts a real shift
@@ -216,37 +262,44 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!stationId) {
       return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
     }
-    const ctxShift = await store.ensureActiveShift({
-      stationId,
-      actorEmail,
-      startsAt: body.starts_at,
-      endsAt: body.ends_at,
-      name: body.name,
-    });
-    if (ctxShift.needs_bootstrap) {
-      return json(res, 409, {
-        error: 'Control Room stations not bootstrapped',
-        code: 'CR_NEEDS_BOOTSTRAP',
-        message: ctxShift.bootstrap_message,
+    try {
+      const ctxShift = await store.createActiveShift({
+        stationId,
+        actorEmail,
+        startsAt: body.starts_at,
+        endsAt: body.ends_at,
+        name: body.name,
+        // Explicit assignment only — never silently assign the supervisor/viewer.
+        assignOperatorEmail: body.assign_operator_email || body.operator_email || null,
+        assignRoleContext: body.role_context || 'operator',
+      });
+      if (ctxShift.needs_bootstrap) {
+        return json(res, 409, {
+          error: 'Control Room stations not bootstrapped',
+          code: 'CR_NEEDS_BOOTSTRAP',
+          message: ctxShift.bootstrap_message,
+        });
+      }
+      recordSecurityAudit('control_room.shift_start', {
+        actor: actorEmail,
+        shift_id: ctxShift.shift?.id,
+        station_id: ctxShift.station?.id,
+      });
+      return json(res, 201, { shift: ctxShift.shift, station: ctxShift.station, assignments: ctxShift.assignments });
+    } catch (err) {
+      return json(res, err.status || 400, {
+        error: err.message,
+        code: err.code || 'CR_SHIFT_START_FAILED',
+        overlaps: err.overlaps,
       });
     }
-    recordSecurityAudit('control_room.shift_start', {
-      actor: actorEmail,
-      shift_id: ctxShift.shift?.id,
-      station_id: ctxShift.station?.id,
-    });
-    return json(res, 201, { shift: ctxShift.shift, station: ctxShift.station });
   }
 
-  // GET /hub/control-room/current
+  // GET /hub/control-room/current — read-only; never creates shifts or assignments
   if (path === '/hub/control-room/current' && method === 'GET') {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
-    let ctxShift = await store.getCurrentShiftContext(q.station_id, actorEmail);
-    if (ctxShift.needs_bootstrap) return json(res, 200, ctxShift);
-    if (!ctxShift.shift) {
-      ctxShift = await store.ensureActiveShift({ stationId: q.station_id, actorEmail });
-    }
+    const ctxShift = await store.getCurrentShiftContext(q.station_id, actorEmail);
     return json(res, 200, ctxShift);
   }
 
@@ -271,8 +324,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!body || !body.summary) return json(res, 400, { error: 'summary required' });
     let shiftId = body.shift_id;
     let stationId = body.station_id;
-    if (!shiftId || !stationId) {
-      const cur = await store.ensureActiveShift({ stationId, actorEmail });
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    }
+    if (!shiftId) {
+      const cur = await store.getCurrentShiftContext(stationId, actorEmail);
       if (cur.needs_bootstrap) {
         return json(res, 409, {
           error: 'Control Room stations not bootstrapped',
@@ -280,13 +336,19 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
           message: cur.bootstrap_message,
         });
       }
-      shiftId = shiftId || cur.shift?.id;
-      stationId = stationId || cur.station?.id;
+      if (!cur.shift) {
+        return json(res, 409, {
+          error: 'No active shift. Start a shift before recording logs.',
+          code: 'CR_NO_ACTIVE_SHIFT',
+          readiness: cur.readiness,
+        });
+      }
+      shiftId = cur.shift.id;
     }
     if (!stationId || !shiftId) {
       return json(res, 409, {
-        error: 'Control Room stations not bootstrapped',
-        code: 'CR_NEEDS_BOOTSTRAP',
+        error: 'Active shift required for shift logs',
+        code: 'CR_NO_ACTIVE_SHIFT',
       });
     }
     const log = await store.createLog({
@@ -386,19 +448,12 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!requirePerm(CONTROL_ROOM_PERMS.boardManage, { stationId: body?.station_id })) return true;
     if (!body?.title) return json(res, 400, { error: 'title required' });
     let stationId = body.station_id;
-    if (!stationId) {
-      const cur = await store.ensureActiveShift({ actorEmail });
-      if (cur.needs_bootstrap) {
-        return json(res, 409, {
-          error: 'Control Room stations not bootstrapped',
-          code: 'CR_NEEDS_BOOTSTRAP',
-          message: cur.bootstrap_message,
-        });
-      }
-      stationId = cur.station?.id;
-    }
-    if (!stationId) {
-      return json(res, 409, { error: 'Control Room stations not bootstrapped', code: 'CR_NEEDS_BOOTSTRAP' });
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, {
+        error: 'station_id required',
+        code: 'INVALID_ID',
+        message: 'Working Board items require an explicit station. Viewing Control Room never creates stations or shifts.',
+      });
     }
     const item = await store.createBoard({ ...body, station_id: stationId, created_by: actorEmail });
     recordSecurityAudit('control_room.board_create', { actor: actorEmail, board_id: item.id });
@@ -445,19 +500,12 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!requirePerm(CONTROL_ROOM_PERMS.taskManage, { stationId: body?.station_id })) return true;
     if (!body?.title) return json(res, 400, { error: 'title required' });
     let stationId = body.station_id;
-    if (!stationId) {
-      const cur = await store.ensureActiveShift({ actorEmail });
-      if (cur.needs_bootstrap) {
-        return json(res, 409, {
-          error: 'Control Room stations not bootstrapped',
-          code: 'CR_NEEDS_BOOTSTRAP',
-          message: cur.bootstrap_message,
-        });
-      }
-      stationId = cur.station?.id;
-    }
-    if (!stationId) {
-      return json(res, 409, { error: 'Control Room stations not bootstrapped', code: 'CR_NEEDS_BOOTSTRAP' });
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, {
+        error: 'station_id required',
+        code: 'INVALID_ID',
+        message: 'Tasks require an explicit station. No shift is created automatically.',
+      });
     }
     const task = await store.createTask({ ...body, station_id: stationId, created_by: actorEmail });
     recordSecurityAudit('control_room.task_create', { actor: actorEmail, task_id: task.id });
@@ -490,12 +538,22 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/handovers' && method === 'POST') {
     if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
     const body = parseBody(req) || {};
-    const cur = await store.ensureActiveShift({ stationId: body.station_id, actorEmail });
-    if (!cur.shift) return json(res, 400, { error: 'No active shift' });
+    const stationId = body.station_id;
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, { error: 'station_id required', code: 'INVALID_ID' });
+    }
+    const cur = await store.getCurrentShiftContext(stationId, actorEmail);
+    if (!cur.shift && !body.outgoing_shift_id) {
+      return json(res, 409, {
+        error: 'No active shift to hand over',
+        code: 'CR_NO_ACTIVE_SHIFT',
+        readiness: cur.readiness,
+      });
+    }
     const handover = await store.createHandover({
       outgoing_shift_id: body.outgoing_shift_id || cur.shift.id,
       incoming_shift_id: body.incoming_shift_id || null,
-      station_id: body.station_id || cur.station.id,
+      station_id: stationId,
       outgoing_note: body.outgoing_note,
       outgoing_by: actorEmail,
     });
@@ -547,21 +605,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 400, { error: 'operator_email, work_date, starts_at, ends_at required' });
     }
     let stationId = body.station_id;
-    if (!stationId) {
-      const cur = await store.ensureActiveShift({ actorEmail });
-      if (cur.needs_bootstrap) {
-        return json(res, 409, {
-          error: 'Control Room stations not bootstrapped',
-          code: 'CR_NEEDS_BOOTSTRAP',
-          message: cur.bootstrap_message,
-        });
-      }
-      stationId = cur.station?.id;
-    }
-    if (!stationId) {
-      return json(res, 409, {
-        error: 'Control Room stations not bootstrapped',
-        code: 'CR_NEEDS_BOOTSTRAP',
+    if (!stationId || !isUuid(stationId)) {
+      return json(res, 400, {
+        error: 'station_id required',
+        code: 'INVALID_ID',
+        message: 'Schedule assignments require an explicit station and never create shifts.',
       });
     }
     const operatorEmail = String(body.operator_email).trim().toLowerCase();

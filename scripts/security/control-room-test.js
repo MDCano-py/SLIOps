@@ -172,7 +172,10 @@ async function main() {
     permissions: OPERATOR,
     body: { summary: 'blocked without station' },
   });
-  assert('empty stations → log create 409 CR_NEEDS_BOOTSTRAP', empty.status === 409 && empty.body.code === 'CR_NEEDS_BOOTSTRAP');
+  assert(
+    'empty stations → log create requires station_id (no auto-shift)',
+    empty.status === 400 && empty.body.code === 'INVALID_ID'
+  );
 
   empty = await call('POST', '/hub/control-room/schedule', {
     actorEmail: 'sup@sliops.test',
@@ -185,8 +188,8 @@ async function main() {
     },
   });
   assert(
-    'empty stations → schedule create 409 CR_NEEDS_BOOTSTRAP',
-    empty.status === 409 && empty.body.code === 'CR_NEEDS_BOOTSTRAP'
+    'empty stations → schedule create requires station_id (no auto-shift)',
+    empty.status === 400 && empty.body.code === 'INVALID_ID'
   );
 
   empty = await call('GET', '/hub/control-room/supervisor', {
@@ -249,11 +252,30 @@ async function main() {
   const sup = 'sup@sliops.test';
   const stranger = 'stranger@sliops.test';
 
-  // Current / ensure shift
+  // GET current is read-only — no shift/assignment creation
   let r = await call('GET', '/hub/control-room/current', { actorEmail: op, permissions: OPERATOR });
-  assert('current shift loads', r.status === 200 && r.body.shift && r.body.station);
+  assert('current loads station without fabricating shift', r.status === 200 && r.body.station && !r.body.shift);
   const stationId = r.body.station.id;
+  const startAt = new Date();
+  const endAt = new Date(startAt.getTime() + 12 * 3600 * 1000);
+  r = await call('POST', '/hub/control-room/shifts/start', {
+    actorEmail: sup,
+    permissions: SUPERVISOR,
+    body: {
+      station_id: stationId,
+      name: 'Security Test Shift',
+      starts_at: startAt.toISOString(),
+      ends_at: endAt.toISOString(),
+    },
+  });
+  assert('supervisor starts explicit shift', r.status === 201 && r.body.shift?.id);
   const shiftId = r.body.shift.id;
+  r = await call('GET', '/hub/control-room/current', {
+    actorEmail: op,
+    permissions: OPERATOR,
+    query: { station_id: stationId },
+  });
+  assert('current shift loads after explicit start', r.status === 200 && r.body.shift?.id === shiftId);
 
   // 1. create/read/edit log
   r = await call('POST', '/hub/control-room/logs', {
@@ -393,13 +415,20 @@ async function main() {
     r.status === 200 && (r.body.items || []).some((i) => i.id === boardId && i.status !== 'Resolved')
   );
 
-  // New shift after complete
-  r = await call('POST', '/hub/control-room/shifts/ensure', {
-    actorEmail: op,
-    permissions: OPERATOR,
-    body: { station_id: stationId, name: 'Incoming' },
+  // New shift after complete — explicit authorized start (operators cannot ensure/create)
+  const nextStart = new Date();
+  const nextEnd = new Date(nextStart.getTime() + 12 * 3600 * 1000);
+  r = await call('POST', '/hub/control-room/shifts/start', {
+    actorEmail: sup,
+    permissions: SUPERVISOR,
+    body: {
+      station_id: stationId,
+      name: 'Incoming',
+      starts_at: nextStart.toISOString(),
+      ends_at: nextEnd.toISOString(),
+    },
   });
-  assert('new shift after handover', r.status === 200 && r.body.shift?.id && r.body.shift.id !== shiftId);
+  assert('new shift after handover', r.status === 201 && r.body.shift?.id && r.body.shift.id !== shiftId);
 
   r = await call('POST', `/hub/control-room/handovers/${handoverId}/ack`, {
     actorEmail: sup,

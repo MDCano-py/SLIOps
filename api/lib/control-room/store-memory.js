@@ -62,47 +62,86 @@ function createMemoryStore() {
     return row;
   }
 
-  async function ensureActiveShift({ stationId: sid, actorEmail, startsAt, endsAt, name }) {
-    const station = (sid && db.stations.find((s) => s.id === sid)) || db.stations.find((s) => s.active) || null;
-    if (!station) {
-      return {
-        station: null,
-        shift: null,
-        assignments: [],
-        current_time: nowIso(),
-        unacknowledged_count: 0,
-        open_board_count: 0,
-        open_task_count: 0,
-        recent_important: [],
-        actor_email: actorEmail || null,
-        needs_bootstrap: true,
-        bootstrap_message:
-          'No Control Room stations configured. Add production stations/units before starting a shift.',
-      };
+  function emptyBootstrap(actorEmail) {
+    return {
+      station: null,
+      shift: null,
+      assignments: [],
+      current_time: nowIso(),
+      unacknowledged_count: 0,
+      open_board_count: 0,
+      open_task_count: 0,
+      recent_important: [],
+      actor_email: actorEmail || null,
+      needs_bootstrap: true,
+      bootstrap_message:
+        'No Control Room stations configured. Add production stations/units before starting a shift.',
+    };
+  }
+
+  function isShiftCurrent(shift, now = new Date()) {
+    if (!shift || shift.status !== 'active') return false;
+    const ends = shift.ends_at ? new Date(shift.ends_at) : null;
+    if (ends && !Number.isNaN(+ends) && ends.getTime() <= now.getTime()) return false;
+    return true;
+  }
+
+  async function createActiveShift({
+    stationId,
+    actorEmail,
+    startsAt,
+    endsAt,
+    name,
+    assignOperatorEmail = null,
+    assignRoleContext = 'operator',
+  }) {
+    const station = stationId ? db.stations.find((s) => s.id === stationId && s.active) : null;
+    if (!station) return emptyBootstrap(actorEmail);
+    const start = startsAt ? new Date(startsAt) : new Date();
+    const end = endsAt ? new Date(endsAt) : new Date(start.getTime() + 12 * 3600 * 1000);
+    if (Number.isNaN(+start) || Number.isNaN(+end) || end.getTime() <= start.getTime()) {
+      const err = new Error('Shift start/end times are invalid');
+      err.code = 'CR_INVALID_SHIFT_WINDOW';
+      err.status = 400;
+      throw err;
     }
-    let shift = db.shifts.find((s) => s.station_id === station.id && s.status === 'active');
-    if (!shift) {
-      const start = startsAt ? new Date(startsAt) : new Date();
-      const end = endsAt ? new Date(endsAt) : new Date(start.getTime() + 12 * 3600 * 1000);
-      shift = {
-        id: uuid(),
-        station_id: station.id,
-        name: name || 'Shift',
-        starts_at: start.toISOString(),
-        ends_at: end.toISOString(),
-        status: 'active',
-        created_by: actorEmail,
-        created_at: nowIso(),
-        updated_at: nowIso(),
-      };
-      db.shifts.push(shift);
+    for (const s of db.shifts) {
+      if (s.station_id === station.id && s.status === 'active' && s.ends_at && new Date(s.ends_at) <= new Date()) {
+        s.status = 'completed';
+      }
     }
-    if (actorEmail && !db.assignments.some((a) => a.shift_id === shift.id && a.operator_email === actorEmail && a.active)) {
+    const overlaps = db.shifts.filter(
+      (s) =>
+        s.station_id === station.id &&
+        s.status === 'active' &&
+        new Date(s.starts_at) < end &&
+        new Date(s.ends_at) > start
+    );
+    if (overlaps.length) {
+      const err = new Error('An active shift already overlaps this window for the station');
+      err.code = 'CR_SHIFT_OVERLAP';
+      err.status = 409;
+      err.overlaps = overlaps;
+      throw err;
+    }
+    const shift = {
+      id: uuid(),
+      station_id: station.id,
+      name: name || 'Shift',
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+      status: 'active',
+      created_by: actorEmail,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    db.shifts.push(shift);
+    if (assignOperatorEmail) {
       db.assignments.push({
         id: uuid(),
         shift_id: shift.id,
-        operator_email: actorEmail,
-        role_context: 'operator',
+        operator_email: String(assignOperatorEmail).trim().toLowerCase(),
+        role_context: assignRoleContext || 'operator',
         active: true,
         created_at: nowIso(),
       });
@@ -110,28 +149,34 @@ function createMemoryStore() {
     return getCurrentShiftContext(station.id, actorEmail);
   }
 
+  async function ensureActiveShift(opts) {
+    const ctx = await getCurrentShiftContext(opts.stationId, opts.actorEmail);
+    if (ctx.needs_bootstrap) return ctx;
+    if (ctx.shift) return ctx;
+    return createActiveShift({
+      stationId: opts.stationId || ctx.station?.id,
+      actorEmail: opts.actorEmail,
+      startsAt: opts.startsAt,
+      endsAt: opts.endsAt,
+      name: opts.name,
+      assignOperatorEmail: opts.assignOperatorEmail || null,
+    });
+  }
+
   async function getCurrentShiftContext(stationIdFilter, actorEmail) {
     const station =
       (stationIdFilter && db.stations.find((s) => s.id === stationIdFilter)) ||
       db.stations.find((s) => s.active) ||
       null;
-    if (!station) {
-      return {
-        station: null,
-        shift: null,
-        assignments: [],
-        current_time: nowIso(),
-        unacknowledged_count: 0,
-        open_board_count: 0,
-        open_task_count: 0,
-        recent_important: [],
-        actor_email: actorEmail || null,
-        needs_bootstrap: true,
-        bootstrap_message:
-          'No Control Room stations configured. Add production stations/units before starting a shift.',
-      };
+    if (!station) return emptyBootstrap(actorEmail);
+    const now = new Date();
+    for (const s of db.shifts) {
+      if (s.station_id === station.id && s.status === 'active' && s.ends_at && new Date(s.ends_at) <= now) {
+        s.status = 'completed';
+      }
     }
-    const shift = db.shifts.find((s) => s.station_id === station.id && s.status === 'active') || null;
+    const shiftCand = db.shifts.find((s) => s.station_id === station.id && s.status === 'active') || null;
+    const shift = shiftCand && isShiftCurrent(shiftCand, now) ? shiftCand : null;
     const assignments = shift ? db.assignments.filter((a) => a.shift_id === shift.id && a.active) : [];
     const logs = shift ? db.logs.filter((l) => l.shift_id === shift.id) : [];
     const unacked = logs.filter((l) => (l.priority === 'Attention' || l.priority === 'Urgent') && !db.acks.some((a) => a.target_type === 'shift_log' && a.target_id === l.id));
@@ -152,6 +197,13 @@ function createMemoryStore() {
       recent_important: recent.filter((l) => l.priority !== 'Normal' || l.follow_up),
       actor_email: actorEmail || null,
       needs_bootstrap: false,
+      readiness: {
+        has_active_shift: Boolean(shift),
+        has_assignments: assignments.length > 0,
+        actionable: shift
+          ? null
+          : 'No current shift. A scheduler or supervisor must start one explicitly.',
+      },
     };
   }
 
@@ -671,6 +723,8 @@ function createMemoryStore() {
     createStation,
     createUnit,
     ensureActiveShift,
+    createActiveShift,
+    isShiftCurrent,
     getCurrentShiftContext,
     listCategories,
     createLog,

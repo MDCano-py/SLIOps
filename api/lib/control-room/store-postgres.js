@@ -59,67 +59,57 @@ function createPostgresStore() {
     };
   }
 
-  async function ensureActiveShift({ stationId, actorEmail, startsAt, endsAt, name }) {
-    return tx(async (c) => {
-      let st = stationId;
-      if (!st) {
-        const s = await c.query(
-          `SELECT id FROM cr_stations WHERE active = true ORDER BY name ASC LIMIT 1`
-        );
-        st = s.rows[0]?.id;
-      }
-      if (!st) return emptyBootstrap(actorEmail);
-      let shift = (
-        await c.query(
-          `SELECT * FROM cr_shifts WHERE station_id=$1 AND status='active' ORDER BY starts_at DESC LIMIT 1`,
-          [st]
-        )
-      ).rows[0];
-      if (!shift) {
-        const start = startsAt ? new Date(startsAt) : new Date();
-        const end = endsAt ? new Date(endsAt) : new Date(start.getTime() + 12 * 3600 * 1000);
-        const ins = await c.query(
-          `INSERT INTO cr_shifts (station_id, name, starts_at, ends_at, status, created_by)
-           VALUES ($1,$2,$3,$4,'active',$5) RETURNING *`,
-          [st, name || 'Shift', start.toISOString(), end.toISOString(), actorEmail || null]
-        );
-        shift = ins.rows[0];
-      }
-      if (actorEmail) {
-        await c.query(
-          `INSERT INTO cr_shift_assignments (shift_id, operator_email, role_context, active)
-           VALUES ($1,$2,'operator',true)
-           ON CONFLICT (shift_id, operator_email) DO UPDATE SET active=true`,
-          [shift.id, actorEmail]
-        );
-      }
-      return getCurrentShiftContext(st, actorEmail);
-    });
+  function isShiftCurrent(shift, now = new Date()) {
+    if (!shift || shift.status !== 'active') return false;
+    const ends = shift.ends_at ? new Date(shift.ends_at) : null;
+    if (ends && !Number.isNaN(+ends) && ends.getTime() <= now.getTime()) return false;
+    return true;
   }
 
-  async function getCurrentShiftContext(stationId, actorEmail) {
-    let st = stationId;
-    if (!st) {
-      const s = await pool.query(
-        `SELECT id FROM cr_stations WHERE active = true ORDER BY name ASC LIMIT 1`
-      );
-      st = s.rows[0]?.id;
-    }
+  async function resolveStationId(cOrPool, stationId) {
+    if (stationId) return stationId;
+    const s = await cOrPool.query(
+      `SELECT id FROM cr_stations WHERE active = true ORDER BY name ASC LIMIT 1`
+    );
+    return s.rows[0]?.id || null;
+  }
+
+  async function getCurrentShiftContext(stationId, actorEmail, client = null) {
+    const db = client || pool;
+    const now = new Date();
+    let st = await resolveStationId(db, stationId);
     if (!st) return emptyBootstrap(actorEmail);
-    const station = (await pool.query('SELECT * FROM cr_stations WHERE id=$1', [st])).rows[0];
+    const station = (await db.query('SELECT * FROM cr_stations WHERE id=$1', [st])).rows[0];
     if (!station) return emptyBootstrap(actorEmail);
-    const shift = (
-      await pool.query(
-        `SELECT * FROM cr_shifts WHERE station_id=$1 AND status='active' ORDER BY starts_at DESC LIMIT 1`,
-        [st]
+
+    // Expire overdue "active" shifts so they are not treated as current.
+    await db.query(
+      `UPDATE cr_shifts
+       SET status = 'completed', updated_at = now()
+       WHERE station_id = $1
+         AND status = 'active'
+         AND ends_at IS NOT NULL
+         AND ends_at <= $2::timestamptz`,
+      [st, now.toISOString()]
+    );
+
+    const shiftRow = (
+      await db.query(
+        `SELECT * FROM cr_shifts
+         WHERE station_id=$1 AND status='active'
+           AND (ends_at IS NULL OR ends_at > $2::timestamptz)
+         ORDER BY starts_at DESC LIMIT 1`,
+        [st, now.toISOString()]
       )
     ).rows[0];
+    const shift = shiftRow && isShiftCurrent(shiftRow, now) ? shiftRow : null;
+
     const assignments = shift
-      ? (await pool.query(`SELECT * FROM cr_shift_assignments WHERE shift_id=$1 AND active=true`, [shift.id])).rows
+      ? (await db.query(`SELECT * FROM cr_shift_assignments WHERE shift_id=$1 AND active=true`, [shift.id])).rows
       : [];
     const unacked = shift
       ? (
-          await pool.query(
+          await db.query(
             `SELECT COUNT(*)::int AS n FROM cr_shift_logs l
              WHERE l.shift_id=$1 AND l.priority IN ('Attention','Urgent')
                AND NOT EXISTS (
@@ -131,22 +121,33 @@ function createPostgresStore() {
         ).rows[0].n
       : 0;
     const openBoard = (
-      await pool.query(`SELECT COUNT(*)::int AS n FROM cr_board_items WHERE station_id=$1 AND status<>'Resolved'`, [st])
+      await db.query(`SELECT COUNT(*)::int AS n FROM cr_board_items WHERE station_id=$1 AND status<>'Resolved'`, [st])
     ).rows[0].n;
     const openTasks = (
-      await pool.query(
+      await db.query(
         `SELECT COUNT(*)::int AS n FROM cr_tasks WHERE station_id=$1 AND status IN ('Open','In Progress')`,
         [st]
       )
     ).rows[0].n;
     const recent = shift
       ? (
-          await pool.query(
+          await db.query(
             `SELECT * FROM cr_shift_logs WHERE shift_id=$1 ORDER BY event_at DESC LIMIT 10`,
             [shift.id]
           )
         ).rows
       : [];
+
+    const readiness = {
+      has_active_shift: Boolean(shift),
+      has_assignments: assignments.length > 0,
+      actionable: station.active
+        ? (shift
+          ? null
+          : 'No current shift. A scheduler or supervisor must start one explicitly.')
+        : 'Station is inactive.',
+    };
+
     return {
       station,
       shift: shift || null,
@@ -158,7 +159,109 @@ function createPostgresStore() {
       recent_important: recent.filter((l) => l.priority !== 'Normal' || l.follow_up),
       actor_email: actorEmail || null,
       needs_bootstrap: false,
+      readiness,
     };
+  }
+
+  /**
+   * Explicit shift creation. Does not auto-assign the viewer unless assignOperatorEmail is provided.
+   */
+  async function createActiveShift({
+    stationId,
+    actorEmail,
+    startsAt,
+    endsAt,
+    name,
+    assignOperatorEmail = null,
+    assignRoleContext = 'operator',
+  }) {
+    if (!stationId) {
+      return emptyBootstrap(actorEmail);
+    }
+    const start = startsAt ? new Date(startsAt) : new Date();
+    const end = endsAt ? new Date(endsAt) : new Date(start.getTime() + 12 * 3600 * 1000);
+    if (Number.isNaN(+start) || Number.isNaN(+end) || end.getTime() <= start.getTime()) {
+      const err = new Error('Shift start/end times are invalid');
+      err.code = 'CR_INVALID_SHIFT_WINDOW';
+      err.status = 400;
+      throw err;
+    }
+
+    return tx(async (c) => {
+      const station = (await c.query('SELECT * FROM cr_stations WHERE id=$1 AND active=true', [stationId])).rows[0];
+      if (!station) return emptyBootstrap(actorEmail);
+
+      // Complete any expired active shifts first.
+      await c.query(
+        `UPDATE cr_shifts
+         SET status='completed', updated_at=now()
+         WHERE station_id=$1 AND status='active'
+           AND ends_at IS NOT NULL AND ends_at <= now()`,
+        [stationId]
+      );
+
+      const overlapping = await c.query(
+        `SELECT id, name, starts_at, ends_at FROM cr_shifts
+         WHERE station_id=$1 AND status='active'
+           AND starts_at < $3::timestamptz
+           AND ends_at > $2::timestamptz
+         FOR UPDATE`,
+        [stationId, start.toISOString(), end.toISOString()]
+      );
+      if (overlapping.rowCount) {
+        const err = new Error('An active shift already overlaps this window for the station');
+        err.code = 'CR_SHIFT_OVERLAP';
+        err.status = 409;
+        err.overlaps = overlapping.rows;
+        throw err;
+      }
+
+      const ins = await c.query(
+        `INSERT INTO cr_shifts (station_id, name, starts_at, ends_at, status, created_by)
+         VALUES ($1,$2,$3,$4,'active',$5) RETURNING *`,
+        [stationId, name || 'Shift', start.toISOString(), end.toISOString(), actorEmail || null]
+      );
+      const shift = ins.rows[0];
+
+      if (assignOperatorEmail) {
+        await c.query(
+          `INSERT INTO cr_shift_assignments (shift_id, operator_email, role_context, active)
+           VALUES ($1,$2,$3,true)
+           ON CONFLICT (shift_id, operator_email) DO UPDATE SET active=true, role_context=EXCLUDED.role_context`,
+          [shift.id, String(assignOperatorEmail).trim().toLowerCase(), assignRoleContext || 'operator']
+        );
+      }
+
+      return getCurrentShiftContext(stationId, actorEmail, c);
+    });
+  }
+
+  /**
+   * @deprecated Prefer createActiveShift for explicit creation.
+   * Retained for compatibility with POST /shifts/ensure which now requires scheduleManage.
+   * Still creates a shift when none is current — callers must be authorized.
+   */
+  async function ensureActiveShift(opts) {
+    const ctx = await getCurrentShiftContext(opts.stationId, opts.actorEmail);
+    if (ctx.needs_bootstrap) return ctx;
+    if (ctx.shift) return ctx;
+    return createActiveShift({
+      stationId: opts.stationId || ctx.station?.id,
+      actorEmail: opts.actorEmail,
+      startsAt: opts.startsAt,
+      endsAt: opts.endsAt,
+      name: opts.name,
+      // Do not silently self-assign the viewer.
+      assignOperatorEmail: opts.assignOperatorEmail || null,
+    });
+  }
+
+  async function resolveStationOrBootstrap(stationId, actorEmail) {
+    const st = await resolveStationId(pool, stationId);
+    if (!st) return emptyBootstrap(actorEmail);
+    const station = (await pool.query('SELECT * FROM cr_stations WHERE id=$1', [st])).rows[0];
+    if (!station) return emptyBootstrap(actorEmail);
+    return { station, needs_bootstrap: false };
   }
 
   async function listCategories() {
@@ -770,7 +873,10 @@ function createPostgresStore() {
     createStation,
     createUnit,
     ensureActiveShift,
+    createActiveShift,
     getCurrentShiftContext,
+    resolveStationOrBootstrap,
+    isShiftCurrent,
     listCategories,
     createLog,
     updateLog,
