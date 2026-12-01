@@ -18,6 +18,9 @@ const CONTROL_ROOM_PERMS = Object.freeze({
   boardManage: 'control_room_board_manage',
   scheduleView: 'control_room_schedule_view',
   scheduleManage: 'control_room_schedule_manage',
+  scheduleImport: 'control_room_schedule_import',
+  scheduleImportPublish: 'control_room_schedule_import_publish',
+  scheduleImportHistory: 'control_room_schedule_import_history',
   supervisor: 'control_room_supervisor',
 });
 
@@ -36,6 +39,9 @@ const CONTROL_ROOM_OPERATOR_PERMS = Object.freeze([
 const CONTROL_ROOM_SUPERVISOR_PERMS = Object.freeze([
   ...CONTROL_ROOM_OPERATOR_PERMS,
   CONTROL_ROOM_PERMS.scheduleManage,
+  CONTROL_ROOM_PERMS.scheduleImport,
+  CONTROL_ROOM_PERMS.scheduleImportPublish,
+  CONTROL_ROOM_PERMS.scheduleImportHistory,
   CONTROL_ROOM_PERMS.supervisor,
 ]);
 

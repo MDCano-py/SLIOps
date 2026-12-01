@@ -116,6 +116,17 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   const path = normalizeHubPath(rawPath, req);
   if (!path.startsWith('/hub/control-room')) return false;
 
+  // Schedule import / export / hours / shift templates (additive module).
+  try {
+    const { handleScheduleImportRoutes } = require('./schedule-import/routes');
+    const importHandled = await handleScheduleImportRoutes(path, req, res, ctx);
+    if (importHandled) return true;
+  } catch (err) {
+    if (path.includes('schedule-import') || path.includes('schedule-export') || path.includes('schedule-hours') || path.includes('shift-templates')) {
+      return json(res, err.status || 500, { error: err.message, code: err.code || 'SCHEDULE_IMPORT_ERROR' });
+    }
+  }
+
   const { actorEmail, permissions } = ctx;
   const method = req.method;
   const store = getControlRoomStore();

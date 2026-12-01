@@ -9373,9 +9373,61 @@
   <section data-cr-view="supervisor" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Supervisor overview</h3><p class="wos-ops-muted">Based on audited WOS records; these are not industrial process alarms.</p><div id="crSupervisorList"></div><h3>Outstanding acknowledgements</h3><div id="crOutstandingAcks"></div><button type="button" id="crPrintOutstandingAcks">Print outstanding acknowledgements</button><h3>Station roster</h3><form id="crRosterForm" class="wos-ops-form"><label>Employee email<input type="email" name="employee_email" required></label><label>Role<select name="roster_role"><option value="operator">Operator</option><option value="supervisor">Supervisor</option><option value="relief">Relief</option><option value="observer">Observer</option></select></label><button type="submit">Add to roster</button></form><div id="crRosterList"></div></div></section>
  </section>
  <section data-ops-view="calendar" class="wos-ops-view" hidden>
-  <div class="wos-ops-card"><h3>People &amp; shifts</h3><p class="wos-ops-muted">Reads the actual Control Room schedule and daily logistics roster with source labels. Never manufactures employee assignments.</p><div class="wos-ops-row"><label>Start<input type="date" id="opsFrom"></label><label>End<input type="date" id="opsTo"></label><button id="opsCalendarLoad">Load roster</button></div><div id="opsCalendarList"></div></div>
-  <div class="wos-ops-card" id="opsScheduleEditor" hidden><h3>Schedule an operator or driver</h3><p class="wos-ops-muted">One authoritative Control Room assignment powers the operations calendar and automatically tags the logistics loadout driver for the same service date.</p><form class="wos-ops-form" id="opsScheduleForm"><label>Station<select id="opsScheduleStation" required></select></label><label>Employee email<input type="email" id="opsScheduleEmail" required></label><label>Assignment category<select id="opsScheduleRole"><option value="operator">Operator</option><option value="driver">Driver</option></select></label><label>Service date<input type="date" id="opsScheduleDate" required></label><label>Shift starts<input type="datetime-local" id="opsScheduleStarts" required></label><label>Shift ends<input type="datetime-local" id="opsScheduleEnds" required></label><button type="submit">Save assignment</button></form></div>
-  <div class="wos-ops-card"><h3>Swap an assigned shift</h3><form class="wos-ops-row" id="opsSwapForm"><label>Assignment ID<input id="opsSwapAssignment" placeholder="Control Room assignment UUID" required></label><label>Proposed employee<input type="email" id="opsSwapEmail" required></label><label>Reason<input id="opsSwapReason" required maxlength="1000"></label><button type="submit">Request swap</button></form><p class="wos-ops-muted">Recipient must accept. Supervisor approves before the calendar changes; overlapping assignments are rejected.</p><div id="opsSwaps"></div></div>
+  <div class="wos-ops-card">
+   <div class="wos-ops-row" style="justify-content:space-between;width:100%">
+    <h3 style="margin:0">Schedule</h3>
+    <div class="wos-ops-row">
+     <button type="button" id="opsCalPrev">Previous</button>
+     <button type="button" id="opsCalToday">Today</button>
+     <button type="button" id="opsCalNext">Next</button>
+     <button type="button" id="opsCalViewWeek" class="is-active">Week</button>
+     <button type="button" id="opsCalViewMonth">Month</button>
+     <button type="button" id="opsImportScheduleBtn" class="wos-ops-action" hidden>Import Schedule</button>
+     <button type="button" id="opsExportScheduleBtn">Export Schedule</button>
+     <button type="button" id="opsScheduleHoursBtn">Scheduled hours</button>
+     <button type="button" id="opsImportHistoryBtn" hidden>Import history</button>
+    </div>
+   </div>
+   <div class="wos-ops-row"><label>Start<input type="date" id="opsFrom"></label><label>End<input type="date" id="opsTo"></label><label>Station filter<select id="opsCalStationFilter"><option value="">All stations</option></select></label><label>Employee filter<input type="search" id="opsCalEmployeeFilter" placeholder="Name or email"></label><label>Category<select id="opsCalCategoryFilter"><option value="">All</option><option value="operator">Operator</option><option value="driver">Driver</option></select></label><button type="button" id="opsCalendarLoad">View schedule</button></div>
+   <p class="wos-ops-muted" id="opsCalDisclaimer">Scheduled assignments only — not payroll. Active shifts are started separately in Control Room.</p>
+   <div id="opsCalendarList"></div>
+  </div>
+  <div class="wos-ops-card" id="opsScheduleEditor" hidden>
+   <h3>New assignment</h3>
+   <form class="wos-ops-form" id="opsScheduleForm">
+    <label>Station<select id="opsScheduleStation" required></select></label>
+    <label>Employee<select id="opsScheduleEmployee" required><option value="">Select employee</option></select></label>
+    <label>Assignment category<select id="opsScheduleRole"><option value="operator">Operator</option><option value="driver">Driver</option></select></label>
+    <label>Service date<input type="date" id="opsScheduleDate" required></label>
+    <label>Shift template<select id="opsScheduleTemplate"><option value="">Custom times</option></select></label>
+    <label>Shift starts<input type="datetime-local" id="opsScheduleStarts" required></label>
+    <label>Shift ends<input type="datetime-local" id="opsScheduleEnds" required></label>
+    <button type="submit">Save assignment</button>
+   </form>
+  </div>
+  <div class="wos-ops-card" id="opsImportWizard" hidden>
+   <h3>Import Schedule</h3>
+   <p class="wos-ops-muted">Upload an Excel or CSV schedule, map columns, resolve people and stations, validate, preview, then publish into the existing schedule. Does not evaluate formulas or macros.</p>
+   <ol class="wos-ops-muted" id="opsImportSteps" style="padding-left:1.2rem">
+    <li data-step="1">Upload</li><li data-step="2">Configure</li><li data-step="3">Match</li><li data-step="4">Validate</li><li data-step="5">Preview</li><li data-step="6">Publish</li>
+   </ol>
+   <div id="opsImportStepPanel"></div>
+   <p id="opsImportStatus" class="wos-ops-muted" role="status"></p>
+   <div class="wos-ops-row">
+    <button type="button" id="opsImportDownloadTemplate">Download CSV template</button>
+    <button type="button" id="opsImportClose">Close</button>
+   </div>
+  </div>
+  <div class="wos-ops-card" id="opsImportHistoryPanel" hidden>
+   <h3>Import history</h3>
+   <div id="opsImportHistoryList"></div>
+  </div>
+  <div class="wos-ops-card" id="opsScheduleHoursPanel" hidden>
+   <h3>Scheduled hours</h3>
+   <p class="wos-ops-muted">Not payroll or timekeeping.</p>
+   <pre id="opsScheduleHoursOut" style="white-space:pre-wrap;font-family:DM Mono,monospace;font-size:12px"></pre>
+  </div>
+  <div class="wos-ops-card"><h3>Request shift swap</h3><form class="wos-ops-row" id="opsSwapForm"><label>Select shift<select id="opsSwapAssignment" required><option value="">Select your assignment</option></select></label><label>Swap with<select id="opsSwapEmployee" required><option value="">Select employee</option></select></label><label>Reason<input id="opsSwapReason" required maxlength="1000"></label><button type="submit">Request swap</button></form><p class="wos-ops-muted">Recipient accepts; supervisor approves. Overlaps are rejected.</p><div id="opsSwaps"></div></div>
  </section>
  <section data-ops-view="sops" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Active standard operating procedures</h3><div id="opsSopList"></div></div><div class="wos-ops-card" id="opsSopAuthor" hidden><h3>Create an SOP draft</h3><form id="opsSopForm" class="wos-ops-row"><label>Title<input id="opsSopTitle" maxlength="200" required></label><label>Version text<textarea id="opsSopBody" rows="5" maxlength="75000" required></textarea></label><button type="submit">Save draft</button></form></div></section>
  <section data-ops-view="logistics" class="wos-ops-view wos-ops-logistics" hidden>
@@ -27545,6 +27597,7 @@ function goBack() {
 <script src="hub-configuration-center.js"></script>
 <link rel="stylesheet" href="hub-ops-unified.css">
 <script src="ops-logistics-mount.js"></script>
+<script src="hub-schedule-import.js"></script>
 <script src="hub-ops-unified.js"></script>
 <script src="hub-control-room-unified.js"></script>
 <script src="hub.js"></script>

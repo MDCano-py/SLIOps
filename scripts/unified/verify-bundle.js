@@ -4,7 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const required=['index.html','hub.js','hub-ops-unified.js','hub-control-room-unified.js','hub-ops-unified.css',
- 'ops-logistics-mount.js','ops-logistics.js','legal-console.html','legal-console.js','legal-sign.html','legal-sign.js',
+ 'ops-logistics-mount.js','ops-logistics.js','hub-schedule-import.js','legal-console.html','legal-console.js','legal-sign.html','legal-sign.js',
  'api/lib/hub/routes.js','api/lib/control-room/routes.js','api/lib/ops-platform/routes.js','api/lib/ops-intel/routes.js',
  'api/lib/legal-signing/routes.js','api/lib/legal-signing/service.js','api/lib/ops-platform/decisions.js',
  'api/lib/ops-platform/ignition.js','kie/decision-models/chemical-risk.dmn',
