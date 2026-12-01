@@ -13,7 +13,7 @@ const required=['index.html','hub.js','hub-ops-unified.js','hub-control-room-uni
 let failures=[];for(const item of required){if(!fs.existsSync(path.join(root,item)))failures.push('Missing '+item)}
 const check=(condition,message)=>{if(!condition)failures.push(message);};
 const html=read('index.html'),hub=read('api/lib/hub/routes.js'),proxy=read('api/maintainx.js'),pkg=JSON.parse(read('package.json')),lock=JSON.parse(read('package-lock.json'));
-check(html.includes('hubPageOperations')&&html.includes('data-ops-view="control-room"'),'Control Room not rendered in Unified Operations shell');
+check(html.includes('hubPageOperations')&&html.includes('data-ops-view="control-room"'),'Control Room not rendered in Operations shell');
 check(html.includes('hub-control-room-unified.js'),'Unified Control Room frontend not loaded');
 check(html.includes('data-ops-tab="logistics"')&&html.includes('data-ops-tab="calendar"'),'Missing calendar or logistics tab');
 check(html.includes('data-cr-tab="handover"')&&html.includes('data-cr-tab="tasks"'),'Missing handovers or tasks tab');

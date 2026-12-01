@@ -26,7 +26,7 @@ async function readiness(){const q=await db().query(`SELECT to_regclass('public.
  if(!x.rows[0].stations)out.blockers.push('No active real production stations configured');
  if(!x.rows[0].units)out.blockers.push('No active units assigned to production stations');
  if(!m.tasks_schema||!m.schedule_schema)out.blockers.push('Control Room task or schedule tables missing');
- if(!m.platform_schema||!m.categories_schema)out.blockers.push('Unified Operations migration 021 not applied');
+ if(!m.platform_schema||!m.categories_schema)out.blockers.push('Operations migration 021 not applied');
  if(!m.logistics_schema)out.blockers.push('Logistics migration 020 not applied');
  if(!m.legal_schema||!m.legal_outbox_schema)out.blockers.push('Native NDA/MSA signing schema and mail outbox migrations 022/024 not applied');
  if(String(process.env.WOS_LEGAL_SIGNING_ENABLED||'').toLowerCase()!=='true')out.blockers.push('Native NDA/MSA legal signing is disabled');

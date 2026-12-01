@@ -9325,19 +9325,19 @@
                 <div id="hubReportsRoot"><div class="hub-loading">Loading reports…</div></div>
               </div>
               <div class="hub-page" id="hubPageOperations" data-hub-page="hub-operations" hidden>
- <div class="hub-page-head"><div><h1>Operations</h1><p class="hub-sub">Control Room, schedules, tasks, logistics, and SOPs.</p></div><button type="button" class="hub-btn" id="opsRefresh">Refresh</button></div>
+ <div class="hub-page-head"><div><h1>Operations</h1></div><button type="button" class="hub-btn" id="opsRefresh">Refresh</button></div>
  <div id="wosOpsStatus" class="wos-ops-muted" aria-live="polite"></div>
  <nav class="wos-ops-menu" aria-label="Operations sections">
-  <button data-ops-tab="overview" class="is-active">Operations Overview</button><button data-ops-tab="control-room">Control Room</button><button data-ops-tab="calendar">Calendar &amp; Swaps</button><button data-ops-tab="sops">SOPs</button><button data-ops-tab="logistics">Chemical Logistics</button><button data-ops-tab="setup">Station Setup</button>
+  <button data-ops-tab="overview" class="is-active">Overview</button><button data-ops-tab="control-room">Control Room</button><button data-ops-tab="calendar">Calendar</button><button data-ops-tab="sops">SOPs</button><button data-ops-tab="logistics">Chemical Logistics</button><button data-ops-tab="setup">Station Setup</button>
  </nav>
  <section data-ops-view="overview" class="wos-ops-view">
-  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Active stations</h3><div class="wos-ops-count" id="opsSummaryStations">—</div></div><div class="wos-ops-card"><h3>Active units</h3><div class="wos-ops-count" id="opsSummaryUnits">—</div></div><div class="wos-ops-card"><h3>Tasks in feed</h3><div class="wos-ops-count" id="opsSummaryTasks">—</div></div><div class="wos-ops-card"><h3>Swap requests awaiting action</h3><div class="wos-ops-count" id="opsSummarySwaps">—</div></div></div>
-  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Configuration readiness</h3><div id="opsBlockers">Checking setup…</div></div><div class="wos-ops-card"><h3>Assigned work across WOS</h3><div id="opsTaskFeed">Loading…</div></div></div>
-  <div class="wos-ops-card" id="opsHandoverUploader" hidden><h3>Handover attachments</h3><p class="wos-ops-muted">Open a handover in Station Handovers, then attach the signed sheet here. Files stay quarantined until scanning completes.</p><form id="opsHandoverUpload" class="wos-ops-row"><input type="hidden" id="opsHandoverId"><label>Selected handover<input id="opsHandoverLabel" readonly placeholder="Select a handover record first"></label><label>Document<input type="file" id="opsHandoverFile" accept=".pdf,.jpg,.jpeg,.png" required></label><button type="submit">Upload attachment</button></form><p id="opsHandoverUploadStatus" role="status"></p></div>
-  <div class="wos-ops-row"><button type="button" class="wos-ops-action" onclick="window.switchTab?.('hub-my-tasks')">Open My Work</button><button type="button" class="wos-ops-action" data-ops-jump="control-room">Open Control Room</button></div>
+  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Active stations</h3><div class="wos-ops-count" id="opsSummaryStations">—</div></div><div class="wos-ops-card"><h3>Active units</h3><div class="wos-ops-count" id="opsSummaryUnits">—</div></div><div class="wos-ops-card"><h3>Tasks</h3><div class="wos-ops-count" id="opsSummaryTasks">—</div></div><div class="wos-ops-card"><h3>Open swaps</h3><div class="wos-ops-count" id="opsSummarySwaps">—</div></div></div>
+  <div class="wos-ops-grid"><div class="wos-ops-card"><h3>Readiness</h3><div id="opsBlockers">Checking…</div></div><div class="wos-ops-card"><h3>Assigned work</h3><div id="opsTaskFeed">Loading…</div></div></div>
+  <div class="wos-ops-card" id="opsHandoverUploader" hidden><h3>Handover attachments</h3><form id="opsHandoverUpload" class="wos-ops-row"><input type="hidden" id="opsHandoverId"><label>Selected handover<input id="opsHandoverLabel" readonly placeholder="Select a handover first"></label><label>Document<input type="file" id="opsHandoverFile" accept=".pdf,.jpg,.jpeg,.png" required></label><button type="submit" class="wos-ops-btn-primary">Upload</button></form><p id="opsHandoverUploadStatus" role="status"></p></div>
+  <div class="wos-ops-row"><button type="button" class="wos-ops-action" onclick="window.switchTab?.('hub-my-tasks')">My Work</button><button type="button" class="wos-ops-action wos-ops-btn-primary" data-ops-jump="control-room">Control Room</button></div>
  </section>
  <section data-ops-view="control-room" class="wos-ops-view" hidden>
-  <div class="wos-ops-card wos-cr-head"><div class="wos-ops-row"><div><h2>Control Room</h2><p class="wos-ops-muted">Shift continuity, operational exceptions, acknowledgements, work and handovers. Data entered by real staff; not live SCADA status.</p></div><label>Station<select id="crStation"></select></label><button id="crRefresh">Refresh</button></div>
+  <div class="wos-ops-card wos-cr-head"><div class="wos-ops-row"><div><h2>Control Room</h2></div><label>Station<select id="crStation"></select></label><button type="button" id="crRefresh">Refresh</button></div>
   <div class="wos-ops-grid" id="crKpis"></div><p id="crNotice" class="wos-ops-muted" role="status"></p></div>
   <nav class="wos-cr-tabs" aria-label="Control Room modules"><button type="button" data-cr-tab="logs" class="is-active">Shift Log</button><button type="button" data-cr-tab="board">Working Board</button><button type="button" data-cr-tab="notes">Notes &amp; MOC</button><button type="button" data-cr-tab="act">ACT</button><button type="button" data-cr-tab="handover">Station Handovers</button><button type="button" data-cr-tab="tasks">Operator Tasks</button><button type="button" data-cr-tab="calendar">Ops Calendar</button><button type="button" data-cr-tab="supervisor">Supervisor Dashboard</button></nav>
   <section data-cr-view="logs" class="wos-ops-grid">
@@ -9346,11 +9346,10 @@
     <label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label>
     <label>Customer<input name="customer_name" maxlength="180" autocomplete="off"></label><label>Location<input name="location_label" maxlength="180"></label>
     <label class="wos-cr-wide">Summary<input name="summary" maxlength="1500" required></label><label class="wos-cr-wide">Details<textarea name="details" rows="3" maxlength="10000"></textarea></label>
-    <label><input type="checkbox" name="follow_up"> Follow-up required</label><label><input type="checkbox" name="carryover"> Carry to next shift</label>
+    <label class="wos-ops-check"><input type="checkbox" name="follow_up"> Follow-up required</label><label class="wos-ops-check"><input type="checkbox" name="carryover"> Carry to next shift</label>
     <div class="wos-cr-wide"><button type="submit">Post event</button></div>
    </form>
-   <h3 style="margin-top:16px">Quick entry grid</h3>
-   <p class="wos-ops-muted">Spreadsheet-style batch entry for the active shift. Empty rows are ignored.</p>
+   <h3 style="margin-top:16px">Quick entry</h3>
    <div id="crQuickEntry" class="wos-cr-quick"></div>
    <button type="button" id="crQuickSubmit">Post quick entries</button>
    <div id="crShiftStart" hidden><h3>Start shift</h3><form id="crStartForm" class="wos-ops-form"><label>Shift name<input name="name" value="Day Shift" required></label><label>Start<input name="starts_at" type="datetime-local" required></label><label>End<input name="ends_at" type="datetime-local" required></label><button type="submit">Start shift</button></form></div></div>
@@ -9362,7 +9361,7 @@
      <h3 style="margin:0">Working Board</h3>
      <div class="wos-ops-row">
       <button type="button" id="crBoardAddOpen">Add item</button>
-      <label>Filter<select id="crBoardKindFilter"><option value="">All open</option><option value="non_routine">Non-routine</option><option value="pressing_point">Pressing points</option><option value="work_order">Work orders</option><option value="operating_issue">Operating</option></select></label>
+      <label>Filter<select id="crBoardKindFilter"><option value="">All columns</option><option value="non_routine">Non-Routine</option><option value="lessons_learned">Lessons Learned</option><option value="known_issue">Known Issues</option><option value="moc">MOC</option><option value="pressing_point">Pressing Points</option><option value="work_order">Work Orders</option><option value="operating_issue">Operating Issues</option></select></label>
       <button type="button" id="crBoardFilterApply">Apply</button>
      </div>
     </div>
@@ -9372,28 +9371,28 @@
    <div class="wos-ops-modal-backdrop" id="crBoardModal" hidden>
     <div class="wos-ops-modal" role="dialog" aria-labelledby="crBoardModalTitle">
      <h3 id="crBoardModalTitle">Add board item</h3>
-     <form id="crBoardForm" class="wos-ops-form"><label>Title<input name="title" maxlength="350" required></label><label>Board type<select name="board_kind"><option value="non_routine">Non-routine</option><option value="pressing_point">Pressing point</option><option value="work_order">Work order</option><option value="operating_issue">Operating issue</option></select></label><label>Item type<select name="item_type"><option value="general">General</option><option value="deviation">Deviation</option><option value="instruction">Instruction</option></select></label><label>Units affected<input name="affected_units" placeholder="Unit names"></label><label>Category<select name="category" id="crBoardCategory"></select></label><label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Owner<select name="owner_email" id="crBoardOwner"><option value="">Unassigned</option></select></label><label><input type="checkbox" name="pinned"> Pin</label><label class="wos-cr-wide">Description<textarea name="description" rows="3"></textarea></label>
+     <form id="crBoardForm" class="wos-ops-form"><label>Title<input name="title" maxlength="350" required></label><label>Board type<select name="board_kind"><option value="non_routine">Non-Routine</option><option value="pressing_point">Pressing Point</option><option value="work_order">Work Order</option><option value="operating_issue">Operating Issue</option></select></label><label>Item type<select name="item_type"><option value="general">General</option><option value="deviation">Deviation</option><option value="instruction">Instruction</option></select></label><label>Units affected<input name="affected_units" placeholder="Unit names"></label><label>Category<select name="category" id="crBoardCategory"></select></label><label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Owner<select name="owner_email" id="crBoardOwner"><option value="">Unassigned</option></select></label><label class="wos-ops-check"><input type="checkbox" name="pinned"> Pin</label><label class="wos-cr-wide">Description<textarea name="description" rows="3"></textarea></label>
       <div class="wos-ops-modal-actions wos-cr-wide"><button type="button" id="crBoardModalClose">Cancel</button><button type="submit">Add to board</button></div>
      </form>
     </div>
    </div>
   </section>
-  <section data-cr-view="notes" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Station notes</h3><form id="crNoteForm" class="wos-ops-form"><label>Kind<select name="note_kind"><option value="pressing_point">Pressing point</option><option value="lessons_learned">Lessons learned</option><option value="known_issue">Known issue</option><option value="moc">Management of change</option><option value="important_info">Important information</option></select></label><label>Title<input name="title" required maxlength="350"></label><label>Urgency<select name="urgency"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label><input type="checkbox" name="pinned"> Pin</label><label class="wos-cr-wide">Details<textarea name="body_text" rows="3"></textarea></label><button type="submit">Save note</button></form></div><div class="wos-ops-card"><h3>Open notes</h3><div id="crNoteList"></div></div></section>
-  <section data-cr-view="act" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>ACT item</h3><form id="crActForm" class="wos-ops-form"><label>Horizon<select name="horizon"><option value="short">Short-term</option><option value="long">Long-term</option></select></label><label>Title<input name="title" required maxlength="350"></label><label>Urgency<select name="urgency"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Owner email<input type="email" name="owner_email"></label><label>Due<input type="datetime-local" name="due_at"></label><label class="wos-cr-wide">Details<textarea name="details" rows="3"></textarea></label><button type="submit">Create ACT</button></form></div><div class="wos-ops-card"><h3>Active ACT items</h3><div id="crActList"></div></div></section>
-  <section data-cr-view="handover" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Prepare shift handover</h3><p class="wos-ops-muted">Structured sections plus automatic carryover of open board items, ACT items, MOCs, and unresolved tasks.</p><form id="crHandoverForm" class="wos-ops-form"><label>Departing operator<select name="departing_operator_email" id="crHoDeparting"><option value="">Select operator</option></select></label><label>Incoming operator<select name="incoming_operator_email" id="crHoIncoming"><option value="">Select operator</option></select></label><label>Shift<select name="shift_label"><option value="Day">Day</option><option value="Night">Night</option></select></label><label class="wos-cr-wide">General notes<textarea name="outgoing_note" rows="2"></textarea></label><div id="crHandoverSections" class="wos-cr-wide"></div><div class="wos-cr-wide"><h4>Work orders</h4><table class="wos-cr-quick-table" id="crHoWoTable"><thead><tr><th>WO #</th><th>Description</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoWoAdd">+ Add work order</button></div><div class="wos-cr-wide"><h4>Unit conditions</h4><table class="wos-cr-quick-table" id="crHoUnitTable"><thead><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoUnitAdd">+ Add unit</button></div><label><input type="checkbox" name="complete_outgoing_shift"> Complete outgoing shift</label><button type="submit">Submit handover</button></form></div><div class="wos-ops-card"><h3>Handover history</h3><div id="crHandoverList"></div></div></section>
+  <section data-cr-view="notes" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Station notes</h3><form id="crNoteForm" class="wos-ops-form"><label>Kind<select name="note_kind"><option value="pressing_point">Pressing point</option><option value="lessons_learned">Lessons learned</option><option value="known_issue">Known issue</option><option value="moc">Management of change</option><option value="important_info">Important information</option></select></label><label>Title<input name="title" required maxlength="350"></label><label>Urgency<select name="urgency"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label class="wos-ops-check"><input type="checkbox" name="pinned"> Pin</label><label class="wos-cr-wide">Details<textarea name="body_text" rows="3"></textarea></label><button type="submit">Save note</button></form></div><div class="wos-ops-card"><h3>Open notes</h3><div id="crNoteList"></div></div></section>
+  <section data-cr-view="act" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>ACT item</h3><form id="crActForm" class="wos-ops-form"><label>Horizon<select name="horizon"><option value="short">Short-term</option><option value="long">Long-term</option></select></label><label>Title<input name="title" required maxlength="350"></label><label>Urgency<select name="urgency"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Owner<select name="owner_email" id="crActOwner"><option value="">Unassigned</option></select></label><label>Due<input type="datetime-local" name="due_at"></label><label class="wos-cr-wide">Details<textarea name="details" rows="3"></textarea></label><button type="submit">Create ACT</button></form></div><div class="wos-ops-card"><h3>Active ACT items</h3><div id="crActList"></div></div></section>
+  <section data-cr-view="handover" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Shift handover</h3><form id="crHandoverForm" class="wos-ops-form"><label>Departing operator<select name="departing_operator_email" id="crHoDeparting"><option value="">Select operator</option></select></label><label>Incoming operator<select name="incoming_operator_email" id="crHoIncoming"><option value="">Select operator</option></select></label><label>Shift<select name="shift_label"><option value="Day">Day</option><option value="Night">Night</option></select></label><label class="wos-cr-wide">General notes<textarea name="outgoing_note" rows="2"></textarea></label><div id="crHandoverSections" class="wos-cr-wide"></div><div class="wos-cr-wide"><h4>Work orders</h4><table class="wos-cr-quick-table" id="crHoWoTable"><thead><tr><th>WO #</th><th>Description</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoWoAdd">Add work order</button></div><div class="wos-cr-wide"><h4>Unit conditions</h4><table class="wos-cr-quick-table" id="crHoUnitTable"><thead><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoUnitAdd">Add unit</button></div><label class="wos-ops-check"><input type="checkbox" name="complete_outgoing_shift"> Complete outgoing shift</label><button type="submit">Submit handover</button></form></div><div class="wos-ops-card"><h3>Handover history</h3><div id="crHandoverList"></div></div></section>
   <section data-cr-view="tasks" class="wos-ops-grid" hidden><div class="wos-ops-card"><h3>Create operator task</h3><form id="crTaskForm" class="wos-ops-form"><label>Task title<input name="title" required maxlength="350"></label><label>Assignees<select id="crTaskAssignees" name="assignee_emails" multiple size="4"></select></label><label>Priority<select name="priority"><option>Normal</option><option>Attention</option><option>Urgent</option></select></label><label>Due<input name="due_at" type="datetime-local"></label><label>ETA<input name="eta_at" type="datetime-local"></label><label>Progress %<input name="progress_pct" type="number" min="0" max="100" value="0"></label><label class="wos-cr-wide">Instructions<textarea name="description" rows="3"></textarea></label><button type="submit">Assign task</button></form></div><div class="wos-ops-card"><h3>Open and completed tasks</h3><div id="crTaskList"></div></div></section>
   <section data-cr-view="calendar" class="wos-ops-grid" hidden>
-   <div class="wos-ops-card"><h3>Important calendar dates</h3><p class="wos-ops-muted">Station-scoped milestones and planned events. Day/night operator scheduling remains on the Operations calendar.</p>
-    <form id="crImportantDateForm" class="wos-ops-form"><label>Title<input name="title" required maxlength="350"></label><label>Date<input type="date" name="event_date" required></label><label>Ends on<input type="date" name="ends_on"></label><label>Category<input name="category" maxlength="120" placeholder="turnaround, audit…"></label><label class="wos-cr-wide">Notes<textarea name="notes" rows="2"></textarea></label><button type="submit">Add date</button></form>
+   <div class="wos-ops-card"><h3>Important dates</h3>
+    <form id="crImportantDateForm" class="wos-ops-form"><label>Title<input name="title" required maxlength="350"></label><label>Date<input type="date" name="event_date" required></label><label>Ends on<input type="date" name="ends_on"></label><label>Category<input name="category" maxlength="120" placeholder="Turnaround, audit…"></label><label class="wos-cr-wide">Notes<textarea name="notes" rows="2"></textarea></label><button type="submit">Add date</button></form>
     <div id="crImportantDateList"></div>
    </div>
    <div class="wos-ops-card"><h3>Coverage requests</h3><form id="crCoverageForm" class="wos-ops-form"><label>Work date<input type="date" name="work_date" required></label><label>Window<select name="shift_window"><option value="day">Day</option><option value="night">Night</option><option value="custom">Custom</option></select></label><label class="wos-cr-wide">Reason<input name="reason" required maxlength="1000"></label><button type="submit">Request coverage</button></form><div id="crCoverageList"></div></div>
   </section>
-  <section data-cr-view="supervisor" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Supervisor overview</h3><p class="wos-ops-muted">Based on audited WOS records; these are not industrial process alarms.</p><div id="crSupervisorList"></div><h3>Outstanding acknowledgements</h3><div id="crOutstandingAcks"></div><button type="button" id="crPrintOutstandingAcks">Print outstanding acknowledgements</button><h3>Station roster</h3><form id="crRosterForm" class="wos-ops-form"><label>Employee email<input type="email" name="employee_email" required></label><label>Role<select name="roster_role"><option value="operator">Operator</option><option value="supervisor">Supervisor</option><option value="relief">Relief</option><option value="observer">Observer</option></select></label><button type="submit">Add to roster</button></form><div id="crRosterList"></div></div></section>
+  <section data-cr-view="supervisor" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Supervisor overview</h3><div id="crSupervisorList"></div><h3>Outstanding acknowledgements</h3><div id="crOutstandingAcks"></div><button type="button" id="crPrintOutstandingAcks">Print outstanding acknowledgements</button><h3>Station roster</h3><form id="crRosterForm" class="wos-ops-form"><label>Employee<select name="employee_email" id="crRosterEmployee" required><option value="">Select employee</option></select></label><label>Role<select name="roster_role"><option value="operator">Operator</option><option value="supervisor">Supervisor</option><option value="relief">Relief</option><option value="observer">Observer</option></select></label><button type="submit">Add to roster</button></form><div id="crRosterList"></div></div></section>
  </section>
  <section data-ops-view="calendar" class="wos-ops-view" hidden>
   <div class="wos-ops-card">
-   <div class="wos-ops-row" style="justify-content:space-between;width:100%">
+   <div class="wos-cal-toolbar">
     <h3 style="margin:0">Schedule</h3>
     <div class="wos-ops-row">
      <button type="button" id="opsCalPrev">Previous</button>
@@ -9401,14 +9400,14 @@
      <button type="button" id="opsCalNext">Next</button>
      <button type="button" id="opsCalViewWeek" class="is-active">Week</button>
      <button type="button" id="opsCalViewMonth">Month</button>
-     <button type="button" id="opsImportScheduleBtn" class="wos-ops-action" hidden>Import Schedule</button>
-     <button type="button" id="opsExportScheduleBtn">Export Schedule</button>
+     <button type="button" id="opsImportScheduleBtn" class="wos-ops-btn-primary" hidden>Import Schedule</button>
+     <button type="button" id="opsExportScheduleBtn">Export</button>
      <button type="button" id="opsScheduleHoursBtn">Scheduled hours</button>
      <button type="button" id="opsImportHistoryBtn" hidden>Import history</button>
     </div>
    </div>
-   <div class="wos-ops-row"><label>Start<input type="date" id="opsFrom"></label><label>End<input type="date" id="opsTo"></label><label>Station filter<select id="opsCalStationFilter"><option value="">All stations</option></select></label><label>Employee filter<input type="search" id="opsCalEmployeeFilter" placeholder="Name or email"></label><label>Category<select id="opsCalCategoryFilter"><option value="">All</option><option value="operator">Operator</option><option value="driver">Driver</option></select></label><button type="button" id="opsCalendarLoad">View schedule</button></div>
-   <p class="wos-ops-muted" id="opsCalDisclaimer">Scheduled assignments only — not payroll. Active shifts are started separately in Control Room.</p>
+   <div class="wos-ops-row"><label>Start<input type="date" id="opsFrom"></label><label>End<input type="date" id="opsTo"></label><label>Station<select id="opsCalStationFilter"><option value="">All stations</option></select></label><label>Employee<select id="opsCalEmployeeFilter"><option value="">All employees</option></select></label><label>Category<select id="opsCalCategoryFilter"><option value="">All</option><option value="operator">Operator</option><option value="driver">Driver</option></select></label><button type="button" id="opsCalendarLoad">View schedule</button></div>
+   <p class="wos-ops-muted" id="opsCalDisclaimer">Assignments only — not payroll. Start active shifts in Control Room.</p>
    <div id="opsCalendarGrid" class="wos-cal-grid wos-cal-week" aria-label="Schedule calendar"></div>
    <div id="opsCalendarList" class="wos-ops-muted" hidden></div>
   </div>
@@ -9434,7 +9433,6 @@
   </div>
   <div class="wos-ops-card" id="opsImportWizard" hidden>
    <h3>Import Schedule</h3>
-   <p class="wos-ops-muted">Upload an Excel or CSV schedule, map columns, resolve people and stations, validate, preview, then publish into the existing schedule. Does not evaluate formulas or macros.</p>
    <ol class="wos-ops-muted" id="opsImportSteps" style="padding-left:1.2rem">
     <li data-step="1">Upload</li><li data-step="2">Configure</li><li data-step="3">Match</li><li data-step="4">Validate</li><li data-step="5">Preview</li><li data-step="6">Publish</li>
    </ol>
@@ -9451,10 +9449,9 @@
   </div>
   <div class="wos-ops-card" id="opsScheduleHoursPanel" hidden>
    <h3>Scheduled hours</h3>
-   <p class="wos-ops-muted">Not payroll or timekeeping.</p>
-   <pre id="opsScheduleHoursOut" style="white-space:pre-wrap;font-family:DM Mono,monospace;font-size:12px"></pre>
+   <pre id="opsScheduleHoursOut" style="white-space:pre-wrap;font-family:var(--hub-font-mono,'DM Mono',monospace);font-size:12px"></pre>
   </div>
-  <div class="wos-ops-card"><h3>Request shift swap</h3><form class="wos-ops-row" id="opsSwapForm"><label>Select shift<select id="opsSwapAssignment" required><option value="">Select your assignment</option></select></label><label>Swap with<select id="opsSwapEmployee" required><option value="">Select employee</option></select></label><label>Reason<input id="opsSwapReason" required maxlength="1000"></label><button type="submit">Request swap</button></form><p class="wos-ops-muted">Recipient accepts; supervisor approves. Overlaps are rejected.</p><div id="opsSwaps"></div></div>
+  <div class="wos-ops-card"><h3>Shift swap</h3><form class="wos-ops-row" id="opsSwapForm"><label>Your assignment<select id="opsSwapAssignment" required><option value="">Select assignment</option></select></label><label>Swap with<select id="opsSwapEmployee" required><option value="">Select employee</option></select></label><label>Reason<input id="opsSwapReason" required maxlength="1000"></label><button type="submit">Request swap</button></form><div id="opsSwaps"></div></div>
  </section>
  <section data-ops-view="sops" class="wos-ops-view" hidden><div class="wos-ops-card"><h3>Active standard operating procedures</h3><div id="opsSopList"></div></div><div class="wos-ops-card" id="opsSopAuthor" hidden><h3>Create an SOP draft</h3><form id="opsSopForm" class="wos-ops-row"><label>Title<input id="opsSopTitle" maxlength="200" required></label><label>Version text<textarea id="opsSopBody" rows="5" maxlength="75000" required></textarea></label><button type="submit">Save draft</button></form></div></section>
  <section data-ops-view="logistics" class="wos-ops-view wos-ops-logistics" hidden>
@@ -9476,19 +9473,19 @@
 </section>
  <section data-ops-view="setup" class="wos-ops-view" hidden>
   <div class="wos-ops-card"><h3>Readiness</h3><p id="opsSetupReadiness">Checking…</p><div id="opsStations"></div>
-   <h3>MaintainX inventory</h3><p id="opsMxStatus" class="wos-ops-muted">Checking MaintainX connection…</p>
+   <h3>MaintainX inventory</h3>
+   <div id="opsMxStatus" class="wos-ops-sync-status">Checking MaintainX connection…</div>
    <div class="wos-ops-row" id="opsMxActions" hidden>
     <button type="button" id="opsMxDiscover">Preview inventory</button>
-    <button type="button" id="opsMxSync">Sync inventory</button>
-    <button type="button" id="opsMxSyncAssets">Retry assets only</button>
-    <button type="button" id="opsMxLoadSuggestions">Suggested mappings</button>
+    <button type="button" id="opsMxSync" class="wos-ops-btn-primary">Sync inventory</button>
+    <button type="button" id="opsMxSyncAssets">Retry assets</button>
+    <button type="button" id="opsMxLoadSuggestions">Suggestions</button>
    </div>
    <div id="opsMxSummary"></div>
-   <h3>Operator log categories</h3><div id="opsCategories"></div>
+   <h3>Log categories</h3><div id="opsCategories"></div>
   </div>
   <div class="wos-ops-card" id="opsStationAdmin" hidden>
    <h3>Station Setup</h3>
-   <p class="wos-ops-muted">Map MaintainX locations and production units. Descendant equipment inherits from the approved parent — do not create a unit per instrument.</p>
    <div class="wos-ops-row">
     <label>Station<select id="opsSetupStationSelect"><option value="">Select station</option></select></label>
     <button type="button" id="opsSetupCreateStationToggle">New station</button>
@@ -9498,57 +9495,56 @@
     <label>Station name<input id="opsStationName" required></label>
     <button type="submit">Create station</button>
    </form>
-   <h4 style="margin-top:16px">Approved mappings for station</h4>
-   <div id="opsMxApprovedMappings" class="wos-ops-muted">Select a station to review approved location and unit mappings. Synced inventory is not operational until approved.</div>
-   <h4 style="margin-top:16px">Locations</h4>
-   <div class="wos-ops-row"><label>Search locations<input type="search" id="opsMxLocSearch" placeholder="Colorado 2"></label><button type="button" id="opsMxLocSearchBtn">Search</button><label><input type="checkbox" id="opsMxLocUnmapped" checked> Unmapped only</label></div>
+   <h4>Approved mappings</h4>
+   <div id="opsMxApprovedMappings" class="wos-ops-muted">Select a station to review approved mappings.</div>
+   <h4>Locations</h4>
+   <div class="wos-ops-row"><label>Search locations<input type="search" id="opsMxLocSearch" placeholder="Colorado 2"></label><button type="button" id="opsMxLocSearchBtn">Search</button><label class="wos-ops-check"><input type="checkbox" id="opsMxLocUnmapped" checked> Unmapped only</label></div>
    <div id="opsMxLocations" class="wos-ops-browse"></div>
    <form id="opsMxMapStationForm" class="wos-ops-row" style="margin-top:8px">
     <input type="hidden" id="opsMxMapLocationId" required>
     <input type="hidden" id="opsMxMapStationId">
-    <label>Selected location<input id="opsMxMapLocationLabel" readonly placeholder="Pick a location above"></label>
-    <label>Or new station key<input id="opsMxMapStationKey" placeholder="optional if creating"></label>
+    <label>Selected location<input id="opsMxMapLocationLabel" readonly placeholder="Select a location"></label>
+    <label>New station key<input id="opsMxMapStationKey" placeholder="If creating"></label>
     <label>New station name<input id="opsMxMapStationName"></label>
     <button type="button" id="opsMxReviewLocationBtn">Review</button>
-    <button type="submit">Approve location mapping</button>
+    <button type="submit" class="wos-ops-btn-primary">Approve location</button>
    </form>
-   <h4 style="margin-top:16px">Production units</h4>
-   <p class="wos-ops-muted">Choose root production assets (for example Colorado 2 • GS290020). Children stay equipment under that unit — do not create a unit per instrument.</p>
-   <div class="wos-ops-row"><label>Search assets<input type="search" id="opsMxAssetSearch" placeholder="GS290020"></label><button type="button" id="opsMxAssetSearchBtn">Search</button><label>At location<input id="opsMxAssetLocFilter" placeholder="From selected location"></label><label><input type="checkbox" id="opsMxAssetRootsOnly" checked> Roots only</label><label><input type="checkbox" id="opsMxAssetUnmapped" checked> Unmapped only</label></div>
+   <h4>Production units</h4>
+   <div class="wos-ops-row"><label>Search equipment<input type="search" id="opsMxAssetSearch" placeholder="GS290020"></label><button type="button" id="opsMxAssetSearchBtn">Search</button><label>Location filter<select id="opsMxAssetLocFilter"><option value="">All locations</option></select></label><input type="hidden" id="opsMxAssetLocFilterId"><label class="wos-ops-check"><input type="checkbox" id="opsMxAssetRootsOnly" checked> Roots only</label><label class="wos-ops-check"><input type="checkbox" id="opsMxAssetUnmapped" checked> Unmapped only</label></div>
    <div id="opsMxAssets" class="wos-ops-browse"></div>
    <div id="opsMxAssetChildren" class="wos-ops-browse" hidden></div>
    <form id="opsMxMapUnitForm" class="wos-ops-row" style="margin-top:8px">
     <input type="hidden" id="opsMxMapAssetId" required>
     <input type="hidden" id="opsMxMapUnitId">
     <input type="hidden" id="opsMxMapUnitStation">
-    <label>Selected asset<input id="opsMxMapAssetLabel" readonly placeholder="Pick a production unit above"></label>
+    <label>Selected equipment<input id="opsMxMapAssetLabel" readonly placeholder="Select a production asset"></label>
     <label>Existing unit<select id="opsSetupUnitSelect"><option value="">Create new unit</option></select></label>
     <label>New unit key<input id="opsMxMapUnitKey" placeholder="gs290020"></label>
     <label>New unit name<input id="opsMxMapUnitName"></label>
-    <label>Role<select id="opsMxMapUnitRole"><option value="production_unit">Production unit (inherit equipment)</option><option value="equipment_component">Equipment override</option><option value="other">Other</option></select></label>
-    <label><input type="checkbox" id="opsMxAllowUnmatchedLoc"> Allow location mismatch</label>
+    <label>Role<select id="opsMxMapUnitRole"><option value="production_unit">Production unit</option><option value="equipment_component">Equipment override</option><option value="other">Other</option></select></label>
+    <label class="wos-ops-check"><input type="checkbox" id="opsMxAllowUnmatchedLoc"> Allow location mismatch</label>
     <button type="button" id="opsMxReviewAssetBtn">Review</button>
     <button type="button" id="opsMxPreviewDescendants">Preview equipment</button>
-    <button type="button" id="opsMxQueueUnitBtn">Add to review queue</button>
-    <button type="submit">Approve unit mapping</button>
+    <button type="button" id="opsMxQueueUnitBtn">Queue</button>
+    <button type="submit" class="wos-ops-btn-primary">Approve unit</button>
    </form>
    <div id="opsMxReviewPanel" class="wos-ops-muted" style="margin-top:8px"></div>
    <div id="opsMxDescendantPreview" class="wos-ops-muted" style="margin-top:8px"></div>
    <div id="opsMxMappingQueue" class="wos-ops-card" style="margin-top:12px" hidden>
     <h4 style="margin:0 0 8px">Review queue</h4>
     <div id="opsMxMappingQueueList"></div>
-    <div class="wos-ops-row" style="margin-top:8px"><button type="button" id="opsMxApproveQueueBtn">Approve queued mappings</button><button type="button" id="opsMxClearQueueBtn">Clear queue</button></div>
+    <div class="wos-ops-row" style="margin-top:8px"><button type="button" id="opsMxApproveQueueBtn" class="wos-ops-btn-primary">Approve queued</button><button type="button" id="opsMxClearQueueBtn">Clear</button></div>
     <div id="opsMxBatchResults" class="wos-ops-muted"></div>
    </div>
    <div id="opsMxSuggestionsResults"></div>
-   <h4 style="margin-top:16px">Station roster</h4>
+   <h4>Station roster</h4>
    <form id="opsSetupRosterForm" class="wos-ops-row">
     <label>Employee<select id="opsSetupRosterEmployee" required><option value="">Select employee</option></select></label>
     <label>Role<select id="opsSetupRosterRole"><option value="operator">Operator</option><option value="supervisor">Supervisor</option><option value="relief">Relief</option></select></label>
     <button type="submit">Add to roster</button>
    </form>
    <div id="opsSetupRosterList" class="wos-ops-muted"></div>
-   <h4 style="margin-top:16px">Operating unit (WOS-only)</h4>
+   <h4>Operating unit</h4>
    <form id="opsUnitForm" class="wos-ops-row">
     <label>Station<select id="opsUnitStationSelect" required></select></label>
     <input type="hidden" id="opsUnitStation">
@@ -9556,8 +9552,8 @@
     <label>Unit name<input id="opsUnitName" required></label>
     <button type="submit">Save unit</button>
    </form>
-   <details style="margin-top:16px"><summary>Portal role (advanced)</summary>
-    <form id="opsPortalRoleForm" class="wos-ops-row"><label>Employee<select id="opsPortalRoleEmployee"><option value="">Select employee</option></select></label><input type="hidden" id="opsPortalRoleEmail"><label>Portal role ID<input id="opsPortalRoleName" value="management" required></label><button type="submit">Apply portal role</button></form>
+   <details style="margin-top:16px"><summary>Portal role</summary>
+    <form id="opsPortalRoleForm" class="wos-ops-row"><label>Employee<select id="opsPortalRoleEmployee"><option value="">Select employee</option></select></label><input type="hidden" id="opsPortalRoleEmail"><label>Portal role<input id="opsPortalRoleName" value="management" required></label><button type="submit">Apply</button></form>
    </details>
   </div>
  </section>

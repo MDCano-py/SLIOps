@@ -226,6 +226,7 @@
       .filter((u) => !stationId || u.station_id === stationId)
       .map((u) => ({ value: u.id, label: u.name }));
     select('crLogUnit', units, 'Station-wide');
+    select('crLogFilterUnit', units, 'All units');
     await loadEquipment();
     try {
       if (stationId) {
@@ -300,10 +301,23 @@
 
   let boardCol = 'non_routine';
 
+  const BOARD_LABELS = {
+    non_routine: 'Non-Routine',
+    lessons_learned: 'Lessons Learned',
+    known_issue: 'Known Issues',
+    moc: 'MOC',
+    pressing_point: 'Pressing Points',
+    work_order: 'Work Orders',
+    operating_issue: 'Operating Issues',
+  };
+  function boardLabel(kind) {
+    return BOARD_LABELS[kind] || kind || 'Item';
+  }
   function renderBoardCard(item, kind) {
+    const key = kind || item.board_kind || item.note_kind || '';
     return `<div class="wos-ops-item">
       <strong>${esc(item.title || item.summary || 'Item')}</strong>
-      <span class="wos-cr-pill">${esc(kind || item.board_kind || item.note_kind || '')}</span>
+      <span class="wos-cr-pill">${esc(boardLabel(key))}</span>
       ${item.priority || item.urgency ? `<span class="wos-cr-pill">${esc(item.priority || item.urgency)}</span>` : ''}
       ${item.pinned ? '<span class="wos-cr-pill">Pinned</span>' : ''}
       <p class="wos-cr-detail">${esc(item.description || item.body_text || '')}</p>
@@ -351,7 +365,7 @@
       const body = r.notes?.length
         ? r.notes.map((n) => renderBoardCard(n, col)).join('')
         : '<p>No open items in this category.</p>';
-      if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(col)}</h4>${body}</div>`;
+      if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(boardLabel(col))}</h4>${body}</div>`;
       else byId('crBoardList').innerHTML = body;
       return;
     }
@@ -365,7 +379,7 @@
           .map(
             (i) => `<div class="wos-ops-item ${i.priority === 'Urgent' ? 'wos-cr-urgent' : ''}">
           <strong>${esc(i.title)}</strong>
-          <span class="wos-cr-pill">${esc(i.board_kind || 'operating_issue')}</span>
+          <span class="wos-cr-pill">${esc(boardLabel(i.board_kind || 'operating_issue'))}</span>
           <span class="wos-cr-pill">${esc(i.status)}</span>
           <span class="wos-cr-pill">${esc(i.priority)}</span>
           ${i.pinned ? '<span class="wos-cr-pill">Pinned</span>' : ''}
@@ -380,28 +394,37 @@
           )
           .join('')
       : '<p>No board issues for this category.</p>';
-    if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(col)}</h4>${body}</div>`;
+    if (kanban) kanban.innerHTML = `<div class="wos-cr-board-col"><h4>${esc(boardLabel(col))}</h4>${body}</div>`;
     else if (byId('crBoardList')) byId('crBoardList').innerHTML = body;
   }
 
   function fillEmployeeSelectors() {
-    const emails = [];
+    const byEmail = new Map();
     (meta.roster || []).forEach((m) => {
-      if (m.employee_email) emails.push(m.employee_email);
+      if (m.employee_email) byEmail.set(String(m.employee_email).toLowerCase(), m.employee_name || m.employee_email);
     });
     (meta.directory || []).forEach((d) => {
       const em = d.email || d.userPrincipalName || d.mail;
-      if (em) emails.push(String(em).toLowerCase());
+      if (!em) return;
+      const key = String(em).toLowerCase();
+      if (!byEmail.has(key)) byEmail.set(key, d.display_name || d.name || em);
     });
-    const uniq = [...new Set(emails)].sort();
-    const opts = uniq.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
-    ['crHoDeparting', 'crHoIncoming'].forEach((id) => {
+    const opts = [...byEmail.entries()]
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])))
+      .map(([email, name]) => `<option value="${esc(email)}">${esc(name)}${name !== email ? ' · ' + esc(email) : ''}</option>`)
+      .join('');
+    const fill = (id, placeholder) => {
       const el = byId(id);
       if (!el) return;
       const cur = el.value;
-      el.innerHTML = `<option value="">Select operator</option>${opts}`;
-      if (cur) el.value = cur;
-    });
+      el.innerHTML = `<option value="">${esc(placeholder)}</option>${opts}`;
+      if (cur && [...el.options].some((o) => o.value === cur)) el.value = cur;
+    };
+    fill('crHoDeparting', 'Select operator');
+    fill('crHoIncoming', 'Select operator');
+    fill('crBoardOwner', 'Unassigned');
+    fill('crActOwner', 'Unassigned');
+    fill('crRosterEmployee', 'Select employee');
     const taskSel = byId('crTaskAssignees');
     if (taskSel) {
       const selected = new Set([...taskSel.selectedOptions].map((o) => o.value));

@@ -1,25 +1,39 @@
-/* Uses WOS shell font/color tokens; all selectors scoped to the Operations workspace. */
-.wos-ops-view{display:grid;gap:15px}
+/* Operations workspace — DM Sans via hub tokens; Modern Glass + Classic 99 preserved. */
+#hubPageOperations,#hubPageOperations .wos-ops-view,#hubPageOperations .wos-ops-card{width:100%;max-width:none;box-sizing:border-box}
+#hubPageOperations,#hubPageOperations button,#hubPageOperations input,#hubPageOperations select,#hubPageOperations textarea{font-family:var(--hub-font,'DM Sans',system-ui,sans-serif)}
+.wos-ops-view{display:grid;gap:16px;width:100%;min-width:0}
 .wos-ops-view[hidden]{display:none!important}
-.wos-ops-menu{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}
-.wos-ops-menu button{border:1px solid var(--hub-border, #475161);border-radius:8px;padding:9px 13px;color:inherit;background:transparent;cursor:pointer}
+.wos-ops-menu{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.wos-ops-menu button{border:1px solid var(--hub-border, #475161);border-radius:8px;padding:9px 14px;color:inherit;background:transparent;cursor:pointer;white-space:nowrap}
 .wos-ops-menu button.is-active{background:var(--hub-accent,#375c82);color:#fff}
-.wos-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-.wos-ops-card{border:1px solid var(--hub-border,#455165);border-radius:10px;padding:15px;background:var(--hub-panel-bg,transparent)}
-.wos-ops-card h3{margin:0 0 10px;font-size:15px}
-.wos-ops-card p{margin:6px 0;font-size:13px}
-.wos-ops-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.wos-ops-row label{display:grid;gap:4px;min-width:125px;font-size:12px}
-.wos-ops-row input,.wos-ops-row textarea,.wos-ops-row select{border:1px solid #536174;color:inherit;border-radius:7px;padding:8px;background:transparent;max-width:100%}
-.wos-ops-row button,.wos-ops-action{border:1px solid #536174;color:inherit;background:transparent;border-radius:7px;padding:9px 12px;cursor:pointer}
-.wos-ops-row button:hover,.wos-ops-action:hover{border-color:#73a5d3}
-.wos-ops-muted{opacity:.74;font-size:12px}
+.wos-ops-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;width:100%;min-width:0}
+.wos-ops-card{border:1px solid var(--hub-border,#455165);border-radius:10px;padding:16px;background:var(--hub-panel-bg,transparent);min-width:0;overflow:visible}
+.wos-ops-card h2{margin:0 0 6px;font-size:1.15rem;font-weight:700}
+.wos-ops-card h3{margin:0 0 10px;font-size:.95rem;font-weight:650}
+.wos-ops-card h4{margin:14px 0 8px;font-size:.85rem;font-weight:650}
+.wos-ops-card p{margin:6px 0;font-size:.82rem}
+.wos-ops-row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;width:100%;min-width:0}
+.wos-ops-row>label{display:flex;flex-direction:column;gap:4px;flex:1 1 160px;min-width:140px;max-width:100%;font-size:.75rem;box-sizing:border-box}
+.wos-ops-row>label.wos-ops-check,.wos-ops-form label.wos-ops-check{flex-direction:row;align-items:center;gap:8px;flex:0 1 auto;min-width:auto;padding-bottom:8px}
+.wos-ops-row input,.wos-ops-row textarea,.wos-ops-row select,.wos-ops-form input,.wos-ops-form textarea,.wos-ops-form select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--hub-border,#536174);color:inherit;border-radius:7px;padding:8px 10px;background:transparent;font:inherit}
+.wos-ops-row input[type=checkbox],.wos-ops-form input[type=checkbox]{width:auto;min-width:16px;max-width:none;padding:0;flex-shrink:0}
+.wos-ops-btn,.wos-ops-row>button,.wos-ops-action,.wos-ops-form>button,.wos-ops-form button[type=submit],.wos-ops-item button,.wos-cr-small-btn,.wos-cr-tabs button,#opsCalendarLoad,#opsCalToday,#opsImportScheduleBtn,#crQuickSubmit,#crRefresh,#crBoardAddOpen,#crBoardFilterApply,#crPrintShiftLog,#crPrintOutstandingAcks,#crHoWoAdd,#crHoUnitAdd{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--hub-border,#536174);color:inherit;background:transparent;border-radius:7px;padding:8px 12px;cursor:pointer;font:inherit;font-size:.82rem;white-space:nowrap;flex:0 0 auto;box-sizing:border-box}
+.wos-ops-btn-primary,.wos-ops-form>button[type=submit],.wos-ops-form button[type=submit],.wos-ops-row>button.primary,.wos-cr-small-btn,#opsCalendarLoad,#opsCalToday,#opsImportScheduleBtn,#crQuickSubmit,#crBoardAddOpen{background:#176854;color:#fff;border-color:#176854}
+.wos-ops-btn-secondary,.wos-ops-modal-actions button[type=button],#opsImportClose,#opsCalPrev,#opsCalNext,#opsCalViewWeek,#opsCalViewMonth,#opsExportScheduleBtn,#opsScheduleHoursBtn,#opsImportHistoryBtn,#crBoardModalClose,#opsAssignmentModalClose,#crRefresh,#crBoardFilterApply,#crPrintShiftLog{background:transparent;color:inherit}
+.wos-ops-row>button:hover,.wos-ops-action:hover,.wos-ops-item button:hover{border-color:#73a5d3}
+.wos-ops-row button.is-active,.wos-ops-menu button.is-active{background:var(--hub-accent,#316357);color:#fff;border-color:transparent}
+button:disabled{opacity:.5;cursor:not-allowed}
+.wos-ops-muted{opacity:.74;font-size:.75rem}
 .wos-ops-error{border-left:3px solid #ef7777;padding:8px 12px;white-space:pre-wrap}
 .wos-ops-issue{border-left:3px solid #e4b350;padding:8px 12px;margin:7px 0}
-.wos-ops-item{padding:10px 0;border-bottom:1px solid #50586455;font-size:13px}
+.wos-ops-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 12px;padding:10px 0;border-bottom:1px solid #50586455;font-size:.82rem;min-width:0}
 .wos-ops-item:last-child{border:none}
-.wos-ops-item strong{display:block;margin-bottom:4px}
-.wos-ops-count{font-size:25px;font-weight:700}
+.wos-ops-item>div:first-child,.wos-ops-item strong{flex:1 1 180px;min-width:0}
+.wos-ops-item strong{display:block;margin-bottom:4px;overflow-wrap:anywhere}
+.wos-ops-item .wos-ops-row{flex:0 0 auto;width:auto}
+.wos-ops-count{font-size:1.5rem;font-weight:700}
+.wos-ops-sync-status{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:.82rem;margin:8px 0 12px}
+.wos-ops-sync-status .wos-cr-pill{margin:0}
 .wos-ops-logistics .grid{display:grid;gap:14px}
 .wos-ops-logistics .grid.stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));margin:12px 0}
 .wos-ops-logistics .grid.cols{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}
@@ -45,61 +59,55 @@
 .wos-ops-logistics .ok{color:#45b994}.wos-ops-logistics .warning{color:#dfad50}.wos-ops-logistics .danger{color:#d97373}
 @media(max-width:1000px){.wos-ops-logistics .grid.cols{grid-template-columns:1fr}.wos-ops-logistics .week{grid-template-columns:repeat(5,215px)}}
 @media(max-width:650px){.wos-ops-logistics .form-grid{grid-template-columns:1fr 1fr}.wos-ops-row{align-items:stretch}}
-/* One Control Room inside the unified Operations workspace. */
-.wos-cr-head h2{margin:0 0 7px;font-size:21px}
-.wos-cr-tabs{display:flex;flex-wrap:wrap;gap:6px}
-.wos-cr-tabs button{background:transparent;color:inherit;border:1px solid var(--hub-border,#536174);border-radius:7px;padding:9px 12px;cursor:pointer}
-.wos-cr-tabs button.is-active{background:var(--hub-accent,#316357);color:white}
+.wos-cr-head{width:100%}
+.wos-cr-head .wos-ops-row{align-items:flex-end}
+.wos-cr-head h2{margin:0 0 4px;font-size:1.15rem}
+.wos-cr-tabs{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.wos-cr-tabs button.is-active{background:var(--hub-accent,#316357);color:#fff;border-color:transparent}
 [data-cr-view][hidden]{display:none!important}
-.wos-ops-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.wos-ops-form label{display:grid;gap:4px;font-size:12px}
-.wos-ops-form input,.wos-ops-form textarea,.wos-ops-form select{padding:9px;border:1px solid #536174;border-radius:7px;background:transparent;color:inherit;max-width:100%}
-.wos-ops-form button,.wos-cr-small-btn{background:#176854;color:white;border:1px solid #176854;border-radius:7px;padding:8px 12px;cursor:pointer}
+.wos-ops-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;width:100%;align-items:end}
+.wos-ops-form>label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;min-width:0}
+.wos-ops-form>button,.wos-ops-form .wos-ops-modal-actions{justify-self:start}
 .wos-cr-wide{grid-column:1/-1}
-.wos-cr-pill{display:inline-block;padding:3px 8px;border-radius:12px;background:#5460733f;font-size:11px;margin:0 5px 4px 0}
+.wos-cr-pill{display:inline-block;padding:3px 8px;border-radius:12px;background:#5460733f;font-size:11px;margin:0 5px 4px 0;max-width:100%;overflow-wrap:anywhere}
 .wos-cr-urgent{border-left:3px solid #b84848;padding-left:8px}
-.wos-cr-kpi{font-weight:700;font-size:20px}
-.wos-cr-detail{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.wos-cr-quick{overflow:auto;margin:8px 0 12px}
+.wos-cr-kpi{font-weight:700;font-size:1.25rem}
+.wos-cr-detail{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;width:100%}
+.wos-cr-quick{overflow:auto;margin:8px 0 12px;width:100%}
 .wos-cr-quick-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.wos-cr-quick-table th,.wos-cr-quick-table td{border:1px solid var(--hub-border,#536174);padding:5px;vertical-align:middle}
-.wos-cr-quick-table input,.wos-cr-quick-table select{width:100%;min-width:0;box-sizing:border-box;background:transparent;color:inherit;border:1px solid transparent;padding:4px}
-@media(max-width:720px){.wos-ops-form{grid-template-columns:1fr}.wos-cr-wide{grid-column:auto}}
+.wos-cr-quick-table th,.wos-cr-quick-table td{border:1px solid var(--hub-border,#536174);padding:6px;vertical-align:middle;min-width:0}
+.wos-cr-quick-table input,.wos-cr-quick-table select{width:100%;min-width:0;box-sizing:border-box;background:transparent;color:inherit;border:1px solid transparent;padding:4px;font:inherit}
+.wos-cr-quick-table button{border:1px solid var(--hub-border,#536174);background:transparent;color:inherit;border-radius:6px;padding:6px 8px;cursor:pointer;font:inherit}
+@media(max-width:720px){.wos-ops-form{grid-template-columns:1fr}.wos-cr-wide{grid-column:auto}.wos-ops-row>label{flex:1 1 100%}}
 
-/* Operations calendar grid */
-.wos-cal-grid{display:grid;gap:8px;margin-top:12px}
-.wos-cal-week{grid-template-columns:repeat(7,minmax(0,1fr))}
-.wos-cal-month{grid-template-columns:repeat(7,minmax(0,1fr))}
-.wos-cal-day{border:1px solid var(--hub-border,#536174);border-radius:8px;min-height:96px;padding:8px;background:var(--hub-panel-bg,transparent);cursor:pointer}
+.wos-cal-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;width:100%;margin-bottom:12px}
+.wos-cal-toolbar .wos-ops-row{width:auto;flex:1 1 auto;justify-content:flex-end}
+.wos-cal-grid{display:grid;gap:8px;margin-top:12px;width:100%}
+.wos-cal-week,.wos-cal-month{grid-template-columns:repeat(7,minmax(0,1fr))}
+.wos-cal-day{border:1px solid var(--hub-border,#536174);border-radius:8px;min-height:104px;padding:8px;background:var(--hub-panel-bg,transparent);cursor:pointer;min-width:0;overflow:hidden}
 .wos-cal-day:hover{border-color:#73a5d3}
 .wos-cal-day-head{display:flex;justify-content:space-between;gap:6px;font-size:11px;opacity:.8;margin-bottom:6px}
-.wos-cal-chip{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;margin:0 0 4px;font-size:11px;cursor:pointer;background:#17685433;color:inherit}
+.wos-cal-chip{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;margin:0 0 4px;font-size:11px;cursor:pointer;background:#17685433;color:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wos-cal-chip.night{background:#375c8233}
 .wos-cal-chip.driver{background:#8a6a2033}
 .wos-cal-chip.overnight{outline:1px dashed #73a5d3}
 .wos-cal-empty{opacity:.55;font-size:12px;padding:12px 0}
 @media(max-width:900px){.wos-cal-week,.wos-cal-month{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-/* Working Board kanban */
-.wos-cr-board-kanban{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%}
-.wos-cr-board-col{border:1px solid var(--hub-border,#536174);border-radius:10px;padding:10px;min-width:0;background:var(--hub-panel-bg,transparent)}
-.wos-cr-board-col h4{margin:0 0 8px;font-size:13px}
-.wos-cr-board-col .wos-ops-item{padding:8px 0}
-@media(max-width:1100px){.wos-cr-board-kanban{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.wos-cr-board-kanban{grid-template-columns:1fr}}
+.wos-cr-board-kanban{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;width:100%;margin-top:12px;min-width:0}
+.wos-cr-board-col{border:1px solid var(--hub-border,#536174);border-radius:10px;padding:10px;min-width:0;background:var(--hub-panel-bg,transparent);overflow:hidden}
+.wos-cr-board-col h4{margin:0 0 8px;font-size:.8rem;font-weight:650;overflow-wrap:anywhere}
+.wos-cr-board-col .wos-ops-item{padding:8px 0;display:block}
+@media(max-width:1200px){.wos-cr-board-kanban{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:820px){.wos-cr-board-kanban{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.wos-cr-board-kanban{grid-template-columns:1fr}}
 
-/* Modal / drawer for create forms */
 .wos-ops-modal-backdrop{position:fixed;inset:0;background:#0b1220aa;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto}
 .wos-ops-modal-backdrop[hidden]{display:none!important}
-.wos-ops-modal{width:min(720px,100%);border:1px solid var(--hub-border,#536174);border-radius:12px;background:var(--hub-panel-bg,#121821);padding:16px;box-shadow:0 12px 40px #0006}
+.wos-ops-modal{width:min(720px,100%);border:1px solid var(--hub-border,#536174);border-radius:12px;background:var(--hub-panel-bg,#121821);padding:16px;box-shadow:0 12px 40px #0006;box-sizing:border-box}
 .wos-ops-modal h3{margin-top:0}
-.wos-ops-modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.wos-ops-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
 
-/* Station Setup browse lists */
-.wos-ops-browse{max-height:280px;overflow:auto;border:1px solid #53617455;border-radius:8px;padding:8px;margin-top:8px}
-.wos-ops-browse .wos-ops-item{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.wos-ops-browse{max-height:280px;overflow:auto;border:1px solid #53617455;border-radius:8px;padding:8px;margin-top:8px;width:100%;box-sizing:border-box}
+.wos-ops-browse .wos-ops-item{align-items:center}
 .wos-ops-select-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
-
-/* Consistent primary actions inside Operations */
-.wos-ops-row button.primary,.wos-ops-form button,.wos-cr-small-btn,#opsCalendarLoad,#opsCalToday,#opsImportScheduleBtn{background:#176854;color:#fff;border-color:#176854}
-.wos-ops-row button.is-active{background:var(--hub-accent,#316357);color:#fff}

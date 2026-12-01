@@ -40,18 +40,21 @@
  async function loadOverview(){const [status,tasks,swaps]=await Promise.all([api('/readiness'),api('/tasks'),api('/swap-requests')]);
  $('opsSummaryStations').textContent=Number(status.configuration.station_count||0);$('opsSummaryUnits').textContent=Number(status.configuration.unit_count||0);
  $('opsSummaryTasks').textContent=tasks.count;$('opsSummarySwaps').textContent=swaps.swaps.filter(s=>['requested','accepted'].includes(s.state)).length;
- $('opsBlockers').innerHTML=status.blockers?.length?status.blockers.map(x=>`<div class="wos-ops-issue">${esc(x)}</div>`).join(''):'<p>All configured module prerequisites reported ready.</p>';
- $('opsTaskFeed').innerHTML=tasks.tasks.length?tasks.tasks.slice(0,20).map(t=>`<div class="wos-ops-item"><strong>${esc(t.title)}</strong>${esc(t.source)} · ${esc(t.status)} · ${esc(t.assignee_email||'Unassigned')} · ${esc(t.due_at||'No due date')}</div>`).join(''):'<p class="wos-ops-muted">No assigned tasks. An empty queue is different from a missing database.</p>';
- message(status.ready?'Operations data loaded':`Configuration required: ${(status.blockers||[]).length} blockers`);}
+ $('opsBlockers').innerHTML=status.blockers?.length?status.blockers.map(x=>`<div class="wos-ops-issue">${esc(x)}</div>`).join(''):'<p>Ready.</p>';
+ $('opsTaskFeed').innerHTML=tasks.tasks.length?tasks.tasks.slice(0,20).map(t=>`<div class="wos-ops-item"><strong>${esc(t.title)}</strong>${esc(t.source)} · ${esc(t.status)} · ${esc(t.assignee_email||'Unassigned')} · ${esc(t.due_at||'No due date')}</div>`).join(''):'<p class="wos-ops-muted">No assigned tasks.</p>';
+ message(status.ready?'Operations loaded':`Setup needed: ${(status.blockers||[]).length} item(s)`);}
  async function crGet(path,query){const u=new URL('api/maintainx',location.href);u.searchParams.set('path','/hub/control-room'+path);Object.entries(query||{}).forEach(([k,v])=>{if(v!=null&&v!=='')u.searchParams.set(k,v);});const res=await fetch(u,{credentials:'same-origin'});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||`HTTP ${res.status}`);return data;}
  async function loadCalendar(){const canManage=can('control_room_schedule_manage')||can('control_room_schedule_import');
  if($('opsScheduleEditor'))$('opsScheduleEditor').hidden=!can('control_room_schedule_manage');
  w.HubScheduleImport?.bindChrome?.(canManage||can('control_room_schedule_import'));
  const from=$('opsFrom').value,to=$('opsTo').value;
  let stations=[];try{const st=await api('/stations');stations=st.stations||[];const filt=$('opsCalStationFilter');if(filt&&filt.options.length<=1)filt.innerHTML='<option value="">All stations</option>'+stations.filter(s=>s.active).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');if($('opsScheduleStation'))$('opsScheduleStation').innerHTML=stations.filter(s=>s.active).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');}catch(e){message(e.message,true);}
- let directory=[];try{const d=await crGet('/directory',{q:$('opsCalEmployeeFilter')?.value||''});directory=d.employees||[];}catch(_){directory=[];}
- if($('opsScheduleEmployee'))$('opsScheduleEmployee').innerHTML='<option value="">Select employee</option>'+directory.map(e=>`<option value="${esc(e.email)}">${esc(e.name||e.email)} · ${esc(e.email)}</option>`).join('');
- if($('opsSwapEmployee'))$('opsSwapEmployee').innerHTML='<option value="">Select employee</option>'+directory.map(e=>`<option value="${esc(e.email)}">${esc(e.name||e.email)}</option>`).join('');
+ let directory=[];try{const d=await crGet('/directory',{limit:300});directory=d.employees||[];}catch(_){directory=[];}
+ const empOpts='<option value="">Select employee</option>'+directory.map(e=>`<option value="${esc(e.email)}">${esc(e.display_name||e.name||e.email)}</option>`).join('');
+ if($('opsScheduleEmployee'))$('opsScheduleEmployee').innerHTML=empOpts;
+ if($('opsSwapEmployee'))$('opsSwapEmployee').innerHTML=empOpts;
+ const empFilt=$('opsCalEmployeeFilter');
+ if(empFilt){const cur=empFilt.value;empFilt.innerHTML='<option value="">All employees</option>'+directory.map(e=>`<option value="${esc(e.email)}">${esc(e.display_name||e.name||e.email)}</option>`).join('');if(cur&&[...empFilt.options].some(o=>o.value===cur))empFilt.value=cur;}
  try{const tmpl=await crGet('/shift-templates');if($('opsScheduleTemplate'))$('opsScheduleTemplate').innerHTML='<option value="">Custom times</option>'+(tmpl.templates||[]).filter(t=>t.active!==false).map(t=>`<option value="${esc(t.key)}" data-start="${esc(String(t.local_start||'').slice(0,5))}" data-end="${esc(String(t.local_end||'').slice(0,5))}" data-overnight="${t.overnight?1:0}">${esc(t.name)}</option>`).join('');}catch(_){/* optional until mig 031 */}
  const stationFilter=$('opsCalStationFilter')?.value||'';
  const catFilter=$('opsCalCategoryFilter')?.value||'';
@@ -65,7 +68,7 @@
  entries=entries.filter(a=>{
   if(stationFilter&&a.station_id!==stationFilter)return false;
   if(catFilter&&String(a.kind||a.role_context||'')!==catFilter)return false;
-  if(empFilter&&!String(a.operator_email||'').toLowerCase().includes(empFilter)&&!String(a.operator_name||'').toLowerCase().includes(empFilter))return false;
+  if(empFilter&&String(a.operator_email||'').toLowerCase()!==empFilter&&!String(a.operator_name||'').toLowerCase().includes(empFilter))return false;
   if(a.status==='cancelled'||a.status==='superseded')return false;
   return true;
  });
@@ -99,29 +102,32 @@
  async function searchMxLocations(){
   const q=$('opsMxLocSearch')?.value||'';const unmapped=$('opsMxLocUnmapped')?.checked?'true':'false';
   const locs=await mxApi('/locations','GET',null,{q:q||undefined,unmapped,limit:80});
-  $('opsMxLocations').innerHTML=locs.locations?.length?locs.locations.map(l=>`<div class="wos-ops-item"><div><strong>${esc(l.name)}</strong><div class="wos-ops-muted">${esc(l.mx_location_id)}${l.parent_mx_location_id?' · parent '+esc(l.parent_mx_location_id):''}${l.mappings?.length?' · mapped':''}</div></div><button type="button" data-mx-loc="${esc(l.mx_location_id)}" data-mx-name="${esc(l.name)}">Select</button></div>`).join(''):'<p class="wos-ops-muted">No locations match.</p>';
+  const rows=locs.locations||[];
+  $('opsMxLocations').innerHTML=rows.length?rows.map(l=>`<div class="wos-ops-item"><div><strong>${esc(l.name)}</strong><div class="wos-ops-muted">${l.parent_mx_location_id?'Nested location':''}${l.mappings?.length?' · mapped':''}</div></div><button type="button" data-mx-loc="${esc(l.mx_location_id)}" data-mx-name="${esc(l.name)}">Select</button></div>`).join(''):'<p class="wos-ops-muted">No locations match.</p>';
+  const filt=$('opsMxAssetLocFilter');
+  if(filt){const cur=filt.value;const keep=new Map([['', 'All locations']]);rows.forEach(l=>keep.set(String(l.mx_location_id),l.name));if(cur&&!keep.has(cur))keep.set(cur,cur);filt.innerHTML=[...keep.entries()].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');if(cur&&[...filt.options].some(o=>o.value===cur))filt.value=cur;}
  }
  async function searchMxAssets(){
   const q=$('opsMxAssetSearch')?.value||'';const loc=$('opsMxAssetLocFilter')?.value||undefined;
   const roots=$('opsMxAssetRootsOnly')?.checked?'true':'false';
   const unmapped=$('opsMxAssetUnmapped')?.checked?'true':'false';
-  const assets=await mxApi('/assets','GET',null,{q:q||undefined,location_id:loc,roots_only:roots,unmapped,include_child_count:'true',limit:80});
+  const assets=await mxApi('/assets','GET',null,{q:q||undefined,location_id:loc||undefined,roots_only:roots,unmapped,include_child_count:'true',limit:80});
   $('opsMxAssets').innerHTML=assets.assets?.length?assets.assets.map(a=>{const rev=a.review?.flags||[];const kids=a.child_count!=null?` · ${a.child_count} children`:'';
-   return `<div class="wos-ops-item"><div><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${esc(a.mx_asset_id)}${a.parent_mx_asset_id?' · parent '+esc(a.parent_mx_asset_id):' · root'}${kids}${a.mx_location_id?' · loc '+esc(a.mx_location_id):''}</div>${renderFlags(rev)}</div><div class="wos-ops-row"><button type="button" data-mx-asset="${esc(a.mx_asset_id)}" data-mx-name="${esc(a.name)}" data-mx-loc="${esc(a.mx_location_id||'')}" data-mx-children="${esc(a.child_count??'')}">Select</button><button type="button" data-mx-children-of="${esc(a.mx_asset_id)}">Show children</button></div></div>`;}).join(''):'<p class="wos-ops-muted">No assets match. Synced inventory must be searched; only approved units appear in Control Room.</p>';
+   return `<div class="wos-ops-item"><div><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${a.parent_mx_asset_id?'Component':'Root candidate'}${kids}</div>${renderFlags(rev)}</div><div class="wos-ops-row"><button type="button" data-mx-asset="${esc(a.mx_asset_id)}" data-mx-name="${esc(a.name)}" data-mx-loc="${esc(a.mx_location_id||'')}" data-mx-children="${esc(a.child_count??'')}">Select</button><button type="button" data-mx-children-of="${esc(a.mx_asset_id)}">Children</button></div></div>`;}).join(''):'<p class="wos-ops-muted">No equipment matches. Approve a production unit before it appears in Control Room.</p>';
   if($('opsMxAssetChildren')){$('opsMxAssetChildren').hidden=true;$('opsMxAssetChildren').innerHTML='';}
  }
  async function showAssetChildren(parentId){
   const assets=await mxApi('/assets','GET',null,{parent_id:parentId,include_child_count:'true',limit:100});
   const panel=$('opsMxAssetChildren');if(!panel)return;panel.hidden=false;
-  panel.innerHTML=`<p class="wos-ops-muted">Children of ${esc(parentId)} — equipment only; do not map these as WOS units.</p>`+(assets.assets?.length?assets.assets.map(a=>`<div class="wos-ops-item"><strong>${esc(a.name)}</strong><div class="wos-ops-muted">${esc(a.mx_asset_id)} · component</div>${renderFlags(a.review?.flags)}</div>`).join(''):'<p class="wos-ops-muted">No child assets.</p>');
+  panel.innerHTML=`<p class="wos-ops-muted">Child equipment — not production units.</p>`+(assets.assets?.length?assets.assets.map(a=>`<div class="wos-ops-item"><strong>${esc(a.name)}</strong><div class="wos-ops-muted">Component</div>${renderFlags(a.review?.flags)}</div>`).join(''):'<p class="wos-ops-muted">No child assets.</p>');
  }
  async function loadApprovedMappings(stationId){
   const host=$('opsMxApprovedMappings');if(!host)return;
-  if(!stationId){host.textContent='Select a station to review approved location and unit mappings. Synced inventory is not operational until approved.';return;}
+  if(!stationId){host.textContent='Select a station to review approved mappings.';return;}
   const r=await mxApi(`/stations/${stationId}/mappings`);
-  const locs=(r.location_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>Location ${esc(m.mx_location_name||m.mx_location_id)}</strong> · ${esc(m.status)} · ${esc(m.mapping_role)}</div>`).join('')||'<p class="wos-ops-muted">No approved locations.</p>';
-  const units=(r.unit_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>Unit ${esc(m.unit_name||m.unit_key||m.unit_id)}</strong> · asset ${esc(m.mx_asset_name||m.mx_asset_id)} · ${esc(m.status)} · ${esc(m.mapping_role)}${m.inherit_descendants?' · inherits equipment':''}</div>`).join('')||'<p class="wos-ops-muted">No approved production units yet.</p>';
-  host.innerHTML=`<p class="wos-ops-muted">Approved operational mappings (distinct from raw synced inventory):</p>${locs}${units}`;
+  const locs=(r.location_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>${esc(m.mx_location_name||m.mx_location_id)}</strong> · ${esc(m.status)}</div>`).join('')||'<p class="wos-ops-muted">No approved locations.</p>';
+  const units=(r.unit_mappings||[]).map(m=>`<div class="wos-ops-item"><strong>${esc(m.unit_name||m.unit_key||m.unit_id)}</strong> · ${esc(m.mx_asset_name||m.mx_asset_id)}${m.inherit_descendants?' · inherits equipment':''}</div>`).join('')||'<p class="wos-ops-muted">No approved production units yet.</p>';
+  host.innerHTML=`${locs}${units}`;
  }
  async function reviewSelection(kind){
   const stationId=$('opsSetupStationSelect')?.value||undefined;
@@ -158,11 +164,12 @@
  $('opsCategories').innerHTML=cats.categories.map(c=>`<span class="wos-ops-card" style="display:inline-block;padding:5px 8px;margin:4px">${esc(c.label)} ${c.active?'':'(inactive)'}</span>`).join('');
  const admin=can('admin')||can('hub_admin')||can('control_room_setup_manage');
  $('opsStationAdmin').hidden=!admin;if($('opsMxActions'))$('opsMxActions').hidden=!admin;
- try{const mx=await mxApi('/status');const c=mx.counts||{};const last=(mx.checkpoints||[]).map(x=>`${x.resource_type}: ${x.last_succeeded_at||'never'}${x.stale?' (stale)':''}`).join(' · ');
- $('opsMxStatus').textContent=`MaintainX ${mx.connection?.configured?'configured':'not configured'} · locations ${c.locations||0} · assets ${c.assets||0}${last?' · '+last:''}${mx.connection?.periodic_sync_enabled?'':' · periodic sync off'}`;
+ try{const mx=await mxApi('/status');const c=mx.counts||{};const last=(mx.checkpoints||[]).find(x=>x.last_succeeded_at)?.last_succeeded_at;
+ const st=$('opsMxStatus');
+ if(st){st.className='wos-ops-sync-status';st.innerHTML=`<span class="wos-cr-pill">${mx.connection?.configured?'Connected':'Not configured'}</span><span class="wos-cr-pill">${esc(c.locations||0)} locations</span><span class="wos-cr-pill">${esc(c.assets||0)} assets</span>${last?`<span class="wos-cr-pill">Last sync ${esc(new Date(last).toLocaleString())}</span>`:''}${mx.connection?.periodic_sync_enabled?'':'<span class="wos-cr-pill">Periodic sync off</span>'}`;}
  if(admin){await searchMxLocations();await searchMxAssets();await loadSetupDirectory();}
- }catch(e){$('opsMxStatus').textContent='MaintainX unavailable: '+e.message;}}
- async function runMxDiscover(){const r=await mxApi('/discover','POST');$('opsMxSummary').innerHTML=`<p>Preview: ${r.locations.count} locations / ${r.assets.count} assets. Warnings: ${(r.analysis.warnings||[]).join('; ')||'none'}.</p>`;message('Inventory preview complete');}
+ }catch(e){const st=$('opsMxStatus');if(st){st.className='wos-ops-sync-status';st.textContent='MaintainX unavailable: '+e.message;}}}
+ async function runMxDiscover(){const r=await mxApi('/discover','POST');$('opsMxSummary').innerHTML=`<p>Preview: ${r.locations.count} locations / ${r.assets.count} assets${(r.analysis.warnings||[]).length?' · '+esc((r.analysis.warnings||[]).join('; ')):''}.</p>`;message('Inventory preview complete');}
  async function runMxSync(){const r=await mxApi('/sync','POST',{incremental:false});$('opsMxSummary').innerHTML=`<p>Synced ${r.locations?.records_seen??(r.locations?.skipped?'(locations skipped)':0)} locations and ${r.assets?.records_seen||0} assets.</p>`;await loadSetup();message('Inventory synced.');}
  async function runMxSyncAssets(){const r=await mxApi('/sync','POST',{incremental:false,assets_only:true});$('opsMxSummary').innerHTML=`<p>Assets retry: ${r.assets?.records_seen||0} records.</p>`;await loadSetup();message('Asset sync complete.');}
  async function runMxSuggestions(){const r=await mxApi('/suggestions');const target=$('opsMxSuggestionsResults');if(!target)return;target.innerHTML=`<h4>Suggested mappings</h4>`+(r.location_suggestions||[]).slice(0,30).map(s=>`<div class="wos-ops-item"><strong>${esc(s.name)}</strong> · ${esc(s.suggested_role)}<p class="wos-ops-muted">${esc(s.explanation)}</p><button type="button" data-mx-loc="${esc(s.mx_location_id)}" data-mx-name="${esc(s.name)}">Select</button></div>`).join('')||'<p>No suggestions</p>';message('Suggestions loaded');}
@@ -203,7 +210,8 @@
  $('opsSetupStationSelect')?.addEventListener('change',()=>{const id=$('opsSetupStationSelect').value;$('opsMxMapStationId').value=id||'';$('opsMxMapUnitStation').value=id||'';$('opsUnitStation').value=id||'';if($('opsUnitStationSelect'))$('opsUnitStationSelect').value=id||'';safely(()=>loadSetupUnitsForStation(id));});
  $('opsUnitStationSelect')?.addEventListener('change',()=>{$('opsUnitStation').value=$('opsUnitStationSelect').value||'';});
  $('opsSetupUnitSelect')?.addEventListener('change',()=>{$('opsMxMapUnitId').value=$('opsSetupUnitSelect').value||'';});
- $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if($('opsMxMapLocationLabel'))$('opsMxMapLocationLabel').value=b.dataset.mxName||b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);if($('opsMxAssetLocFilter'))$('opsMxAssetLocFilter').value=b.dataset.mxLoc;safely(searchMxAssets);});
+ $('opsMxLocations')?.addEventListener('click',e=>{const b=e.target.closest('[data-mx-loc]');if(!b)return;$('opsMxMapLocationId').value=b.dataset.mxLoc;if($('opsMxMapLocationLabel'))$('opsMxMapLocationLabel').value=b.dataset.mxName||b.dataset.mxLoc;if(!$('opsMxMapStationName').value)$('opsMxMapStationName').value=b.dataset.mxName||'';if(!$('opsMxMapStationKey').value)$('opsMxMapStationKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);const filt=$('opsMxAssetLocFilter');if(filt){if(![...filt.options].some(o=>o.value===b.dataset.mxLoc)){const opt=document.createElement('option');opt.value=b.dataset.mxLoc;opt.textContent=b.dataset.mxName||b.dataset.mxLoc;filt.appendChild(opt);}filt.value=b.dataset.mxLoc;}safely(searchMxAssets);});
+ $('opsMxAssetLocFilter')?.addEventListener('change',()=>safely(searchMxAssets));
  $('opsMxAssets')?.addEventListener('click',e=>{
   const kids=e.target.closest('[data-mx-children-of]');if(kids){safely(()=>showAssetChildren(kids.dataset.mxChildrenOf));return;}
   const b=e.target.closest('[data-mx-asset]');if(!b)return;$('opsMxMapAssetId').value=b.dataset.mxAsset;if($('opsMxMapAssetLabel'))$('opsMxMapAssetLabel').value=b.dataset.mxName||b.dataset.mxAsset;if(!$('opsMxMapUnitName').value)$('opsMxMapUnitName').value=b.dataset.mxName||'';if(!$('opsMxMapUnitKey').value)$('opsMxMapUnitKey').value=String(b.dataset.mxName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);safely(()=>reviewSelection('unit'));
