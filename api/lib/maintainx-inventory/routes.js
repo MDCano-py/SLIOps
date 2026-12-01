@@ -148,6 +148,20 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
       return respond(res, 201, result);
     }
 
+    if (rest === '/mappings/units/descendant-preview' && method === 'GET') {
+      const denied = requireAdmin(ctx, res);
+      if (denied) return true;
+      if (!q.mx_asset_id) {
+        return respond(res, 400, { error: 'mx_asset_id required', code: 'INVALID_INPUT' });
+      }
+      const preview = await mapping.previewProductionUnitEquipment({
+        mxAssetId: q.mx_asset_id,
+        stationId: q.station_id || null,
+        unitId: q.unit_id || null,
+      });
+      return respond(res, 200, preview);
+    }
+
     if (rest === '/mappings/units' && method === 'POST') {
       const denied = requireAdmin(ctx, res);
       if (denied) return true;
@@ -161,11 +175,14 @@ async function handleMaintainxInventoryRoutes(path, req, res, ctx) {
         classificationReason: body.classification_reason || null,
         actorEmail: ctx.actorEmail,
         createUnit: body.create_unit || null,
+        inheritDescendants: body.inherit_descendants !== false,
       });
       recordSecurityAudit('maintainx.unit_mapping_approved', {
         actor: ctx.actorEmail,
         unit_id: result.mapping.unit_id,
         mx_asset_id: result.mapping.mx_asset_id,
+        inherit_descendants: result.mapping.inherit_descendants !== false,
+        descendant_count: result.descendant_preview?.counts?.inherited || 0,
       });
       return respond(res, 201, result);
     }

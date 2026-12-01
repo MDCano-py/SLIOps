@@ -33,7 +33,7 @@ Dispositions: **Fixed** | **Partial** | **Outstanding** | **Deferred** | **Verif
 | A19 | Station switch stale units | Partial | CR meta reload paths (prior) | Browser station switch | NOT RUN browser | Confirm against two stations |
 | A20 | Station Setup limited inventory UI | Partial | MX actions/copy; still limited list | — | Partial | Full search/pagination UI incomplete |
 | A21 | Mapping form retains prior name/key | Partial | suggestions click resets name/key | — | Partial | Full form-clear after success incomplete |
-| A22 | Equipment empty vs error / missing assets | Fixed | `getStationEquipment` filters missing/inactive + `unavailable_assets` | Code review | PASS logic | Frontend error state UX Partial |
+| A22 | Equipment empty vs error / missing assets | Fixed | `getStationEquipment` filters missing/inactive + `unavailable_assets`; production-unit parents inherit valid descendants (032) | hierarchy unit tests | PASS logic | Frontend error state UX Partial |
 | A23 | Unauthorized controls visible | Partial | some hidden forms | Role browser matrix | NOT RUN | Capability matrix incomplete |
 | A24 | Calendar UUID-heavy / swap UX | Partial | copy improvements | — | Partial | Week calendar / directory selectors incomplete |
 | A25 | Deep links / back-forward | Partial | ops tab hash replaceState | — | Partial | Full CR subtab persistence incomplete |

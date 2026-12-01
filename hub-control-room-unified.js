@@ -170,7 +170,9 @@
     }
     const assets = (meta.equipment.assets || []).map((a) => ({
       value: a.mx_asset_id,
-      label: `${a.name}${a.criticality_id ? ' · crit ' + a.criticality_id : ''}`,
+      label: `${a.name}${a.unit_name ? ' · ' + a.unit_name : ''}${
+        a.access_source === 'inherited' ? ' · via parent' : ''
+      }${a.criticality_id ? ' · crit ' + a.criticality_id : ''}`,
     }));
     select('crLogAsset', assets, 'No mapped asset');
   }

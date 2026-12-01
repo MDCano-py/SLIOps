@@ -300,6 +300,7 @@ async function approveUnitMapping({
   classificationReason = null,
   actorEmail,
   createUnit = null,
+  inheritDescendants = true,
 } = {}) {
   if (!actorEmail) throw Object.assign(new Error('actor required'), { status: 401 });
   if (!mxAssetId) throw Object.assign(new Error('mx_asset_id required'), { status: 400, code: 'INVALID_INPUT' });
@@ -376,27 +377,57 @@ async function approveUnitMapping({
       );
     }
 
-    const r = await c.query(
-      `INSERT INTO mx_unit_mappings (
-         org_scope, unit_id, station_id, mx_asset_id, mapping_role, classification_source,
-         classification_reason, status, approved_by, approved_at, created_by
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,'approved',$8,now(),$8)
-       ON CONFLICT (org_scope, mx_asset_id, unit_id) DO UPDATE SET
-         station_id = EXCLUDED.station_id,
-         mapping_role = EXCLUDED.mapping_role,
-         classification_source = EXCLUDED.classification_source,
-         classification_reason = EXCLUDED.classification_reason,
-         status = 'approved',
-         approved_by = EXCLUDED.approved_by,
-         approved_at = now(),
-         excluded_reason = NULL,
-         updated_at = now()
-       RETURNING *`,
-      [
-        client.orgScope(), uid, sid, String(mxAssetId), mappingRole,
-        classificationSource, classificationReason, actorEmail,
-      ]
-    );
+    const inherit = mappingRole === 'production_unit' ? inheritDescendants !== false : false;
+    let r;
+    try {
+      r = await c.query(
+        `INSERT INTO mx_unit_mappings (
+           org_scope, unit_id, station_id, mx_asset_id, mapping_role, classification_source,
+           classification_reason, status, approved_by, approved_at, created_by, inherit_descendants
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'approved',$8,now(),$8,$9)
+         ON CONFLICT (org_scope, mx_asset_id, unit_id) DO UPDATE SET
+           station_id = EXCLUDED.station_id,
+           mapping_role = EXCLUDED.mapping_role,
+           classification_source = EXCLUDED.classification_source,
+           classification_reason = EXCLUDED.classification_reason,
+           status = 'approved',
+           approved_by = EXCLUDED.approved_by,
+           approved_at = now(),
+           excluded_reason = NULL,
+           inherit_descendants = EXCLUDED.inherit_descendants,
+           updated_at = now()
+         RETURNING *`,
+        [
+          client.orgScope(), uid, sid, String(mxAssetId), mappingRole,
+          classificationSource, classificationReason, actorEmail, inherit,
+        ]
+      );
+    } catch (err) {
+      // Migration 032 may not be applied yet — fall back without inherit column.
+      if (!String(err.message || '').includes('inherit_descendants')) throw err;
+      r = await c.query(
+        `INSERT INTO mx_unit_mappings (
+           org_scope, unit_id, station_id, mx_asset_id, mapping_role, classification_source,
+           classification_reason, status, approved_by, approved_at, created_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,'approved',$8,now(),$8)
+         ON CONFLICT (org_scope, mx_asset_id, unit_id) DO UPDATE SET
+           station_id = EXCLUDED.station_id,
+           mapping_role = EXCLUDED.mapping_role,
+           classification_source = EXCLUDED.classification_source,
+           classification_reason = EXCLUDED.classification_reason,
+           status = 'approved',
+           approved_by = EXCLUDED.approved_by,
+           approved_at = now(),
+           excluded_reason = NULL,
+           updated_at = now()
+         RETURNING *`,
+        [
+          client.orgScope(), uid, sid, String(mxAssetId), mappingRole,
+          classificationSource, classificationReason, actorEmail,
+        ]
+      );
+      r.rows[0].inherit_descendants = inherit;
+    }
 
     await writeAudit(c, {
       action: 'unit_mapping_approved',
@@ -406,10 +437,26 @@ async function approveUnitMapping({
       unit_id: uid,
       mx_asset_id: String(mxAssetId),
       actor_email: actorEmail,
-      details: { mapping_role: mappingRole, conflicts: conflicts.rows.map((x) => x.id) },
+      details: {
+        mapping_role: mappingRole,
+        inherit_descendants: inherit,
+        conflicts: conflicts.rows.map((x) => x.id),
+      },
     });
 
-    return { mapping: r.rows[0], conflicts: conflicts.rows, unit: unitRow };
+    const preview = await previewProductionUnitEquipment({
+      mxAssetId: String(mxAssetId),
+      stationId: sid,
+      unitId: uid,
+      client: c,
+    });
+
+    return {
+      mapping: r.rows[0],
+      conflicts: conflicts.rows,
+      unit: unitRow,
+      descendant_preview: preview,
+    };
   });
 }
 
@@ -455,9 +502,11 @@ async function excludeInventory({ resourceType, mxResourceId, reason, actorEmail
   });
 }
 
-async function getStationEquipment(stationId) {
+async function loadStationMappingContext(stationId, queryClient = null) {
+  const q = queryClient || pool;
   const orgScope = client.orgScope();
-  const locations = await pool.query(
+
+  const locations = await q.query(
     `SELECT l.*, m.mapping_role, m.status AS mapping_status, m.id AS mapping_id
      FROM mx_station_mappings m
      JOIN mx_locations l ON l.org_scope=m.org_scope AND l.mx_location_id=m.mx_location_id
@@ -466,33 +515,229 @@ async function getStationEquipment(stationId) {
      ORDER BY l.name`,
     [stationId, orgScope]
   );
-  const assets = await pool.query(
-    `SELECT a.*, um.mapping_role, um.status AS mapping_status, um.unit_id, um.id AS mapping_id,
-            u.key AS unit_key, u.name AS unit_name, u.active AS unit_active
+
+  const mappings = await q.query(
+    `SELECT um.id, um.mx_asset_id, um.unit_id, um.station_id, um.mapping_role, um.status,
+            COALESCE(um.inherit_descendants, true) AS inherit_descendants,
+            u.key AS unit_key, u.name AS unit_name, COALESCE(u.active, true) AS unit_active
      FROM mx_unit_mappings um
-     JOIN mx_assets a ON a.org_scope=um.org_scope AND a.mx_asset_id=um.mx_asset_id
      LEFT JOIN cr_units u ON u.id=um.unit_id
-     WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'
-       AND NOT COALESCE(a.missing_from_upstream, false)
-       AND (u.id IS NULL OR u.active = true)
-     ORDER BY a.name`,
+     WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'`,
     [stationId, orgScope]
+  ).catch(async (err) => {
+    if (!String(err.message || '').includes('inherit_descendants')) throw err;
+    return q.query(
+      `SELECT um.id, um.mx_asset_id, um.unit_id, um.station_id, um.mapping_role, um.status,
+              true AS inherit_descendants,
+              u.key AS unit_key, u.name AS unit_name, COALESCE(u.active, true) AS unit_active
+       FROM mx_unit_mappings um
+       LEFT JOIN cr_units u ON u.id=um.unit_id
+       WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'`,
+      [stationId, orgScope]
+    );
+  });
+
+  const stationLocIds = locations.rows.map((l) => l.mx_location_id);
+  const rootIds = mappings.rows.map((m) => m.mx_asset_id);
+
+  // Assets at approved locations, plus any explicitly mapped roots / their mirrored rows.
+  const assets = await q.query(
+    `SELECT a.*
+     FROM mx_assets a
+     WHERE a.org_scope=$1
+       AND (
+         (cardinality($2::text[]) > 0 AND a.mx_location_id = ANY($2::text[]))
+         OR a.mx_asset_id = ANY($3::text[])
+         OR a.parent_mx_asset_id = ANY($3::text[])
+       )`,
+    [orgScope, stationLocIds, rootIds.length ? rootIds : ['__none__']]
   );
-  const unavailable = await pool.query(
-    `SELECT a.mx_asset_id, a.name, a.missing_from_upstream, um.status AS mapping_status, u.active AS unit_active
-     FROM mx_unit_mappings um
-     JOIN mx_assets a ON a.org_scope=um.org_scope AND a.mx_asset_id=um.mx_asset_id
-     LEFT JOIN cr_units u ON u.id=um.unit_id
-     WHERE um.station_id=$1 AND um.org_scope=$2 AND um.status='approved'
-       AND (COALESCE(a.missing_from_upstream, false) OR u.active = false)
-     ORDER BY a.name`,
-    [stationId, orgScope]
+
+  // Ensure full descendant closure for production-unit roots (nested analyzers, etc.).
+  const known = new Set(assets.rows.map((a) => a.mx_asset_id));
+  let frontier = rootIds.filter(Boolean);
+  for (let depth = 0; depth < 64 && frontier.length; depth += 1) {
+    const childRows = await q.query(
+      `SELECT a.* FROM mx_assets a
+       WHERE a.org_scope=$1 AND a.parent_mx_asset_id = ANY($2::text[])`,
+      [orgScope, frontier]
+    );
+    const next = [];
+    for (const row of childRows.rows) {
+      if (known.has(row.mx_asset_id)) continue;
+      known.add(row.mx_asset_id);
+      assets.rows.push(row);
+      next.push(row.mx_asset_id);
+    }
+    frontier = next;
+  }
+
+  const exclusions = await q.query(
+    `SELECT mx_resource_id FROM mx_inventory_exclusions
+     WHERE org_scope=$1 AND resource_type='asset'`,
+    [orgScope]
   );
+
+  const foreignMappings = await q.query(
+    `SELECT mx_asset_id, station_id, unit_id
+     FROM mx_unit_mappings
+     WHERE org_scope=$1 AND status='approved' AND station_id<>$2`,
+    [orgScope, stationId]
+  );
+
+  const foreignLocations = await q.query(
+    `SELECT mx_location_id
+     FROM mx_station_mappings
+     WHERE org_scope=$1 AND status='approved' AND station_id<>$2`,
+    [orgScope, stationId]
+  );
+
+  return {
+    orgScope,
+    locations: locations.rows,
+    mappings: mappings.rows,
+    assets: assets.rows,
+    exclusions: exclusions.rows.map((r) => r.mx_resource_id),
+    foreignApprovedAssetIds: foreignMappings.rows.map((r) => r.mx_asset_id),
+    foreignStationLocationIds: foreignLocations.rows.map((r) => r.mx_location_id),
+    stationLocationIds: stationLocIds,
+  };
+}
+
+/**
+ * Preview equipment that becomes accessible if a production-unit parent is approved.
+ * Does not write mappings or create cr_units for components.
+ */
+async function previewProductionUnitEquipment({
+  mxAssetId,
+  stationId = null,
+  unitId = null,
+  client: queryClient = null,
+} = {}) {
+  if (!mxAssetId) {
+    throw Object.assign(new Error('mx_asset_id required'), { status: 400, code: 'INVALID_INPUT' });
+  }
+  const q = queryClient || pool;
+  const orgScope = client.orgScope();
+
+  const root = await q.query(
+    `SELECT * FROM mx_assets WHERE org_scope=$1 AND mx_asset_id=$2`,
+    [orgScope, String(mxAssetId)]
+  );
+  if (!root.rowCount) {
+    throw Object.assign(new Error('MaintainX asset not found in mirrored inventory'), {
+      status: 404,
+      code: 'MX_ASSET_NOT_SYNCED',
+    });
+  }
+
+  const assets = [root.rows[0]];
+  const known = new Set([root.rows[0].mx_asset_id]);
+  let frontier = [root.rows[0].mx_asset_id];
+  for (let depth = 0; depth < 64 && frontier.length; depth += 1) {
+    const childRows = await q.query(
+      `SELECT a.* FROM mx_assets a
+       WHERE a.org_scope=$1 AND a.parent_mx_asset_id = ANY($2::text[])`,
+      [orgScope, frontier]
+    );
+    const next = [];
+    for (const row of childRows.rows) {
+      if (known.has(row.mx_asset_id)) continue;
+      known.add(row.mx_asset_id);
+      assets.push(row);
+      next.push(row.mx_asset_id);
+    }
+    frontier = next;
+  }
+
+  const exclusions = await q.query(
+    `SELECT mx_resource_id FROM mx_inventory_exclusions
+     WHERE org_scope=$1 AND resource_type='asset'`,
+    [orgScope]
+  );
+  const foreignMappings = stationId
+    ? await q.query(
+        `SELECT mx_asset_id FROM mx_unit_mappings
+         WHERE org_scope=$1 AND status='approved' AND station_id<>$2`,
+        [orgScope, stationId]
+      )
+    : await q.query(
+        `SELECT mx_asset_id FROM mx_unit_mappings
+         WHERE org_scope=$1 AND status='approved'`,
+        [orgScope]
+      );
+
+  let stationLocationIds = [];
+  let foreignStationLocationIds = [];
+  if (stationId) {
+    const locs = await q.query(
+      `SELECT mx_location_id FROM mx_station_mappings
+       WHERE org_scope=$1 AND station_id=$2 AND status='approved'`,
+      [orgScope, stationId]
+    );
+    stationLocationIds = locs.rows.map((r) => r.mx_location_id);
+    const foreignLocs = await q.query(
+      `SELECT mx_location_id FROM mx_station_mappings
+       WHERE org_scope=$1 AND station_id<>$2 AND status='approved'`,
+      [orgScope, stationId]
+    );
+    foreignStationLocationIds = foreignLocs.rows.map((r) => r.mx_location_id);
+  }
+
+  const resolved = hierarchy.resolveAccessibleEquipment({
+    stationId,
+    approvedMappings: [
+      {
+        id: null,
+        mx_asset_id: String(mxAssetId),
+        unit_id: unitId,
+        mapping_role: 'production_unit',
+        inherit_descendants: true,
+        unit_active: true,
+        unit_key: null,
+        unit_name: null,
+      },
+    ],
+    assets,
+    exclusions: exclusions.rows.map((r) => r.mx_resource_id),
+    foreignApprovedAssetIds: foreignMappings.rows.map((r) => r.mx_asset_id),
+    foreignStationLocationIds,
+    stationLocationIds,
+  });
+
+  return {
+    root: {
+      mx_asset_id: root.rows[0].mx_asset_id,
+      name: root.rows[0].name,
+      mx_location_id: root.rows[0].mx_location_id,
+      missing_from_upstream: root.rows[0].missing_from_upstream,
+    },
+    creates_cr_units_for_components: false,
+    ...resolved,
+    generated_at: nowIso(),
+  };
+}
+
+async function getStationEquipment(stationId) {
+  const ctx = await loadStationMappingContext(stationId);
+  const resolved = hierarchy.resolveAccessibleEquipment({
+    stationId,
+    approvedMappings: ctx.mappings,
+    assets: ctx.assets,
+    exclusions: ctx.exclusions,
+    foreignApprovedAssetIds: ctx.foreignApprovedAssetIds,
+    foreignStationLocationIds: ctx.foreignStationLocationIds,
+    stationLocationIds: ctx.stationLocationIds,
+  });
+
   return {
     station_id: stationId,
-    locations: locations.rows,
-    assets: assets.rows,
-    unavailable_assets: unavailable.rows,
+    locations: ctx.locations,
+    assets: resolved.assets,
+    unavailable_assets: resolved.unavailable_assets,
+    skipped_assets: resolved.skipped_assets,
+    warnings: resolved.warnings,
+    counts: resolved.counts,
     generated_at: nowIso(),
   };
 }
@@ -535,5 +780,7 @@ module.exports = {
   approveUnitMapping,
   excludeInventory,
   getStationEquipment,
+  previewProductionUnitEquipment,
+  loadStationMappingContext,
   controlRoomReadiness,
 };

@@ -35,6 +35,7 @@
 | 026–029 | CR parity / vendor submissions / handover structured rows | Additive |
 | 030 | Integrity hardening (exclusion, location links, dispatch policy, sync lease cols) | Applied in prior pass (not live) |
 | 031 | Schedule import provenance, aliases, shift templates, assignment source columns | **New** — not applied live |
+| 032 | `mx_unit_mappings.inherit_descendants` for production-unit equipment inheritance | **New** — not applied live |
 
 ## 4. PostgreSQL test results
 

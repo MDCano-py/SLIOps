@@ -129,10 +129,23 @@
   const body={mx_location_id:$('opsMxMapLocationId').value,station_id:$('opsMxMapStationId').value||undefined,classification_source:'manual'};
   if(!body.station_id)body.create_station={key:$('opsMxMapStationKey').value,name:$('opsMxMapStationName').value};
   await mxApi('/mappings/stations','POST',body);await loadSetup();message('Station mapping approved');});});
+ async function previewMxDescendants(){
+  const assetId=$('opsMxMapAssetId')?.value?.trim();if(!assetId)throw Error('Enter a MaintainX asset ID to preview');
+  const stationId=$('opsMxMapUnitStation')?.value?.trim()||$('opsMxMapStationId')?.value?.trim()||undefined;
+  const r=await mxApi('/mappings/units/descendant-preview','GET',null,{mx_asset_id:assetId,station_id:stationId});
+  const c=r.counts||{};const list=(r.assets||[]).filter(a=>a.access_source==='inherited').slice(0,40);
+  const skipped=(r.skipped_assets||[]).slice(0,15);
+  $('opsMxDescendantPreview').innerHTML=`<p><strong>${esc(r.root?.name||assetId)}</strong> · accessible ${c.accessible||0} (units ${c.production_units||0} · equipment ${c.equipment_components||0} · inherited ${c.inherited||0}) · skipped ${c.skipped||0} · unavailable ${c.unavailable||0}</p><p class="wos-ops-muted">No cr_units are created for component equipment. Selected MaintainX asset IDs are preserved on logs and work orders.</p>`+(list.length?`<div>${list.map(a=>`<div class="wos-ops-item">${esc(a.name)} · MX ${esc(a.mx_asset_id)} · depth ${a.depth}${a.parent_mx_asset_id?' · parent '+esc(a.parent_mx_asset_id):''}</div>`).join('')}${c.inherited>40?`<p class="wos-ops-muted">Showing 40 of ${c.inherited} inherited assets.</p>`:''}</div>`:'<p>No inheritable descendants found under this parent.</p>')+(skipped.length?`<p class="wos-ops-muted">Skipped examples: ${skipped.map(s=>esc(s.name||s.mx_asset_id)+' ('+esc(s.reason)+')').join('; ')}</p>`:'');
+  message('Descendant equipment preview loaded — nothing published yet');
+ }
+ $('opsMxPreviewDescendants')?.addEventListener('click',()=>safely(previewMxDescendants));
  $('opsMxMapUnitForm')?.addEventListener('submit',e=>{e.preventDefault();safely(async()=>{
-  const body={mx_asset_id:$('opsMxMapAssetId').value,unit_id:$('opsMxMapUnitId').value||undefined,classification_source:'manual'};
+  const body={mx_asset_id:$('opsMxMapAssetId').value,unit_id:$('opsMxMapUnitId').value||undefined,mapping_role:$('opsMxMapUnitRole')?.value||'production_unit',inherit_descendants:($('opsMxMapUnitRole')?.value||'production_unit')==='production_unit',classification_source:'manual'};
   if(!body.unit_id)body.create_unit={station_id:$('opsMxMapUnitStation').value,key:$('opsMxMapUnitKey').value,name:$('opsMxMapUnitName').value};
-  await mxApi('/mappings/units','POST',body);await loadSetup();message('Unit mapping approved');});});
+  const result=await mxApi('/mappings/units','POST',body);await loadSetup();
+  const preview=result.descendant_preview;if(preview&&$('opsMxDescendantPreview')){const c=preview.counts||{};$('opsMxDescendantPreview').innerHTML=`<p>Approved. Accessible equipment now: ${c.accessible||0} (${c.inherited||0} inherited descendants).</p>`;}
+  message('Unit mapping approved'+(preview?.counts?.inherited?` · ${preview.counts.inherited} descendants available via parent`:'') );
+ });});
  $('opsStationForm').onsubmit=e=>{e.preventDefault();safely(async()=>{await api('/stations','POST',{key:$('opsStationKey').value,name:$('opsStationName').value});await loadSetup();message('Station saved from real operations configuration');});};
  $('opsPortalRoleForm').onsubmit=e=>{e.preventDefault();safely(async()=>{
  const target=String($('opsPortalRoleEmail').value||'').trim().toLowerCase();

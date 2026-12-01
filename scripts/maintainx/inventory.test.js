@@ -65,6 +65,98 @@ describe('MaintainX hierarchy analysis', () => {
     const cycles = hierarchy.detectCycles(cyclic);
     assert.ok(cycles.length >= 1);
   });
+
+  it('collects nested descendants under a production unit parent', () => {
+    const assets = [
+      { mx_asset_id: '15833795', name: 'Colorado 2 • GS290020', parent_mx_asset_id: null, mx_location_id: 'co2' },
+      { mx_asset_id: '15965042', name: 'H2S Analyzer', parent_mx_asset_id: '15833795', mx_location_id: 'co2' },
+      { mx_asset_id: '15965099', name: 'H2S Sensor Head', parent_mx_asset_id: '15965042', mx_location_id: 'co2' },
+      { mx_asset_id: '15965100', name: 'Inlet Valve', parent_mx_asset_id: '15833795', mx_location_id: 'co2' },
+    ];
+    const { descendants, cycles } = hierarchy.collectDescendants(assets, '15833795');
+    assert.equal(cycles.length, 0);
+    assert.equal(descendants.length, 3);
+    assert.ok(descendants.some((d) => d.mx_asset_id === '15965099' && d.depth === 2));
+  });
+
+  it('inherits descendants for approved production unit without per-component mappings', () => {
+    const assets = [
+      { mx_asset_id: '15833795', name: 'Colorado 2 • GS290020', parent_mx_asset_id: null, mx_location_id: 'co2' },
+      { mx_asset_id: '15965042', name: 'H2S Analyzer', parent_mx_asset_id: '15833795', mx_location_id: 'co2' },
+      { mx_asset_id: '15965099', name: 'H2S Sensor Head', parent_mx_asset_id: '15965042', mx_location_id: 'co2' },
+    ];
+    const resolved = hierarchy.resolveAccessibleEquipment({
+      stationId: 'station-co2',
+      approvedMappings: [
+        {
+          id: 'map-1',
+          mx_asset_id: '15833795',
+          unit_id: 'unit-gs',
+          unit_name: 'GS290020',
+          mapping_role: 'production_unit',
+          inherit_descendants: true,
+          unit_active: true,
+        },
+      ],
+      assets,
+      stationLocationIds: ['co2'],
+      foreignStationLocationIds: [],
+      foreignApprovedAssetIds: [],
+      exclusions: [],
+    });
+    assert.equal(resolved.counts.production_units, 1);
+    assert.equal(resolved.counts.inherited, 2);
+    assert.equal(resolved.counts.accessible, 3);
+    assert.ok(resolved.assets.every((a) => a.mx_asset_id));
+    assert.ok(resolved.assets.some((a) => a.mx_asset_id === '15965099' && a.access_source === 'inherited'));
+    assert.ok(resolved.assets.every((a) => a.operational_kind === 'production_unit' || a.operational_kind === 'equipment_component'));
+  });
+
+  it('rejects cross-station inherited equipment and foreign approvals', () => {
+    const assets = [
+      { mx_asset_id: 'parent-a', name: 'Unit A', parent_mx_asset_id: null, mx_location_id: 'loc-a' },
+      { mx_asset_id: 'child-own', name: 'Pump', parent_mx_asset_id: 'parent-a', mx_location_id: 'loc-a' },
+      { mx_asset_id: 'child-foreign-map', name: 'Shared Meter', parent_mx_asset_id: 'parent-a', mx_location_id: 'loc-a' },
+      { mx_asset_id: 'child-foreign-loc', name: 'Wrong Site Valve', parent_mx_asset_id: 'parent-a', mx_location_id: 'loc-b' },
+    ];
+    const resolved = hierarchy.resolveAccessibleEquipment({
+      stationId: 'station-a',
+      approvedMappings: [
+        {
+          mx_asset_id: 'parent-a',
+          unit_id: 'unit-a',
+          mapping_role: 'production_unit',
+          inherit_descendants: true,
+          unit_active: true,
+        },
+      ],
+      assets,
+      stationLocationIds: ['loc-a'],
+      foreignStationLocationIds: ['loc-b'],
+      foreignApprovedAssetIds: ['child-foreign-map'],
+      exclusions: [],
+    });
+    const ids = resolved.assets.map((a) => a.mx_asset_id);
+    assert.ok(ids.includes('parent-a'));
+    assert.ok(ids.includes('child-own'));
+    assert.ok(!ids.includes('child-foreign-map'));
+    assert.ok(!ids.includes('child-foreign-loc'));
+    assert.ok(resolved.skipped_assets.some((s) => s.mx_asset_id === 'child-foreign-map' && s.reason === 'mapped_to_other_station'));
+    assert.ok(resolved.skipped_assets.some((s) => s.mx_asset_id === 'child-foreign-loc' && s.reason === 'cross_station_location'));
+  });
+
+  it('detects cycles while collecting descendants', () => {
+    const mutual = [
+      { mx_asset_id: 'a', name: 'A', parent_mx_asset_id: 'b' },
+      { mx_asset_id: 'b', name: 'B', parent_mx_asset_id: 'a' },
+    ];
+    assert.ok(
+      hierarchy.detectCycles(mutual, { idField: 'mx_asset_id', parentField: 'parent_mx_asset_id' }).length >= 1
+    );
+    const walked = hierarchy.collectDescendants(mutual, 'a');
+    assert.ok(walked.cycles.length >= 1);
+    assert.ok(walked.descendants.every((d) => d.mx_asset_id !== 'a'));
+  });
 });
 
 describe('Email delivery audit integrity', () => {
