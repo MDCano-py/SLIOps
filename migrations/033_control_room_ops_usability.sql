@@ -82,6 +82,20 @@ CREATE TABLE IF NOT EXISTS cr_act_assignees (
   PRIMARY KEY (act_id, employee_email)
 );
 
+-- Append-only assignment history (retain assign/unassign events)
+CREATE TABLE IF NOT EXISTS cr_assignee_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('board', 'note', 'act')),
+  entity_id UUID NOT NULL,
+  employee_email TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('assigned', 'unassigned')),
+  actor_email TEXT,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cr_assignee_history_entity
+  ON cr_assignee_history (entity_type, entity_id, occurred_at DESC);
+
 -- Handover drafts (existing rows remain submitted)
 ALTER TABLE cr_handovers
   ADD COLUMN IF NOT EXISTS status TEXT,

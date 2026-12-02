@@ -913,8 +913,17 @@ function createPostgresStore() {
 
   async function ackHandover(id, userEmail) {
     return tx(async (c) => {
+      const existing = (await c.query(`SELECT * FROM cr_handovers WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+      if (!existing) return null;
+      if (existing.status === 'draft') {
+        const err = new Error('Draft handovers cannot be acknowledged');
+        err.status = 409;
+        err.code = 'DRAFT_NOT_ACKABLE';
+        throw err;
+      }
       const r = await c.query(
-        `UPDATE cr_handovers SET incoming_ack_by=$2, incoming_ack_at=now() WHERE id=$1 RETURNING *`,
+        `UPDATE cr_handovers SET incoming_ack_by=$2, incoming_ack_at=now()
+         WHERE id=$1 AND (status IS NULL OR status='submitted') RETURNING *`,
         [id, userEmail]
       );
       const row = r.rows[0];
@@ -931,8 +940,17 @@ function createPostgresStore() {
 
   async function listHandovers(stationId) {
     const r = stationId
-      ? await pool.query(`SELECT * FROM cr_handovers WHERE station_id=$1 ORDER BY outgoing_at DESC LIMIT 100`, [stationId])
-      : await pool.query(`SELECT * FROM cr_handovers ORDER BY outgoing_at DESC LIMIT 100`);
+      ? await pool.query(
+          `SELECT * FROM cr_handovers
+           WHERE station_id=$1 AND (status IS NULL OR status='submitted')
+           ORDER BY outgoing_at DESC LIMIT 100`,
+          [stationId]
+        )
+      : await pool.query(
+          `SELECT * FROM cr_handovers
+           WHERE status IS NULL OR status='submitted'
+           ORDER BY outgoing_at DESC LIMIT 100`
+        );
     return r.rows;
   }
 

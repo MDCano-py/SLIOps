@@ -51,6 +51,12 @@ describe('Control Room ops usability helpers', () => {
     assert.equal(ops.isAckGateExemptPath('/hub/control-room/logs', 'POST'), false);
   });
 
+  it('note audience ignores untrusted single-station narrowing for control_room', () => {
+    assert.equal(ops.noteInAudience({ audience_scope: 'control_room', station_id: 'x' }, []), true);
+    assert.equal(ops.noteInAudience({ audience_scope: 'station', station_id: 'a' }, ['a']), true);
+    assert.equal(ops.noteInAudience({ audience_scope: 'station', station_id: 'a' }, ['b']), false);
+  });
+
   it('consolidates legacy OOS sections for new handovers', () => {
     const c = parity.consolidateOosSections({
       mechanical_oos: 'Pump A',
@@ -89,7 +95,10 @@ describe('Control Room ops usability UI contracts', () => {
     assert.match(html, /data-emp-multi="crBoardAssignees"/);
     assert.match(js, /CR_MANDATORY_ACK_REQUIRED|notes\/mandatory/);
     assert.match(js, /mountEmpMulti|getEmpMultiValues/);
+    assert.match(js, /DRAFT_REVISION_CONFLICT|Keep my changes|handoverConflict/);
+    assert.match(js, /note_version|data-note-version|noteVersion/);
     assert.match(css, /\.wos-ops-modal/);
+    assert.match(css, /data-theme="dark"\] \.wos-ops-modal/);
   });
 
   it('migration 033 is additive for HQ-Preventable, drafts, and note acks', () => {
@@ -98,5 +107,6 @@ describe('Control Room ops usability UI contracts', () => {
     assert.match(mig, /event_started_at/);
     assert.match(mig, /status TEXT/);
     assert.match(mig, /cr_board_assignees/);
+    assert.match(mig, /cr_assignee_history/);
   });
 });

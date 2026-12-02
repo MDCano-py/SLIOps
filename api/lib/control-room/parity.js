@@ -65,58 +65,61 @@ async function listNotes({ stationId, noteKind = null, openOnly = true } = {}) {
 async function createNote(input) {
   const requiresAck = !!input.requires_ack;
   const audienceScope = input.audience_scope === 'control_room' ? 'control_room' : 'station';
-  let r;
-  try {
-    r = await pool.query(
-      `INSERT INTO cr_station_notes (
-         station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
-         maintainx_wo_id, maintainx_asset_id, created_by, requires_ack, note_version, audience_scope
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13) RETURNING *`,
-      [
-        input.station_id,
-        input.unit_id || null,
-        input.note_kind,
-        input.title,
-        input.body_text || '',
-        input.urgency || 'Normal',
-        input.status || 'Open',
-        !!input.pinned,
-        input.maintainx_wo_id || null,
-        input.maintainx_asset_id || null,
-        input.created_by,
-        requiresAck,
-        audienceScope,
-      ]
-    );
-  } catch (err) {
-    if (!/requires_ack|audience_scope|note_version/i.test(String(err && err.message))) throw err;
-    r = await pool.query(
-      `INSERT INTO cr_station_notes (
-         station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
-         maintainx_wo_id, maintainx_asset_id, created_by
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [
-        input.station_id,
-        input.unit_id || null,
-        input.note_kind,
-        input.title,
-        input.body_text || '',
-        input.urgency || 'Normal',
-        input.status || 'Open',
-        !!input.pinned,
-        input.maintainx_wo_id || null,
-        input.maintainx_asset_id || null,
-        input.created_by,
-      ]
-    );
-  }
-  const note = r.rows[0];
-  if (Array.isArray(input.assignees) && input.assignees.length) {
-    const ops = require('./ops-usability');
-    await ops.setNoteAssignees(note.id, input.assignees, input.created_by);
-    note.assignees = await ops.listNoteAssignees(note.id);
-  }
-  return note;
+  const assignees = Array.isArray(input.assignees) ? input.assignees : [];
+  return tx(async (c) => {
+    let r;
+    try {
+      r = await c.query(
+        `INSERT INTO cr_station_notes (
+           station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
+           maintainx_wo_id, maintainx_asset_id, created_by, requires_ack, note_version, audience_scope
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13) RETURNING *`,
+        [
+          input.station_id,
+          input.unit_id || null,
+          input.note_kind,
+          input.title,
+          input.body_text || '',
+          input.urgency || 'Normal',
+          input.status || 'Open',
+          !!input.pinned,
+          input.maintainx_wo_id || null,
+          input.maintainx_asset_id || null,
+          input.created_by,
+          requiresAck,
+          audienceScope,
+        ]
+      );
+    } catch (err) {
+      if (!/requires_ack|audience_scope|note_version/i.test(String(err && err.message))) throw err;
+      r = await c.query(
+        `INSERT INTO cr_station_notes (
+           station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
+           maintainx_wo_id, maintainx_asset_id, created_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [
+          input.station_id,
+          input.unit_id || null,
+          input.note_kind,
+          input.title,
+          input.body_text || '',
+          input.urgency || 'Normal',
+          input.status || 'Open',
+          !!input.pinned,
+          input.maintainx_wo_id || null,
+          input.maintainx_asset_id || null,
+          input.created_by,
+        ]
+      );
+    }
+    const note = r.rows[0];
+    if (assignees.length) {
+      const ops = require('./ops-usability');
+      await ops.setNoteAssignees(note.id, assignees, input.created_by, c);
+      note.assignees = await ops.listNoteAssignees(note.id, c);
+    }
+    return note;
+  });
 }
 
 async function updateNote(id, patch, actorEmail) {
@@ -206,33 +209,35 @@ async function listActItems({ stationId, horizon = null, openOnly = true } = {})
 async function createActItem(input) {
   const assignees = Array.isArray(input.assignees) ? input.assignees : input.owner_email ? [input.owner_email] : [];
   const primary = assignees[0] || input.owner_email || null;
-  const r = await pool.query(
-    `INSERT INTO cr_act_items (
-       station_id, unit_id, horizon, title, details, urgency, status, owner_email, due_at,
-       linked_board_id, linked_task_id, created_by
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-    [
-      input.station_id,
-      input.unit_id || null,
-      input.horizon,
-      input.title,
-      input.details || null,
-      input.urgency || 'Normal',
-      input.status || 'Open',
-      primary,
-      input.due_at || null,
-      input.linked_board_id || null,
-      input.linked_task_id || null,
-      input.created_by,
-    ]
-  );
-  const item = r.rows[0];
-  if (assignees.length) {
-    const ops = require('./ops-usability');
-    await ops.setActAssignees(item.id, assignees, input.created_by);
-    item.assignees = await ops.listActAssignees(item.id);
-  }
-  return item;
+  return tx(async (c) => {
+    const r = await c.query(
+      `INSERT INTO cr_act_items (
+         station_id, unit_id, horizon, title, details, urgency, status, owner_email, due_at,
+         linked_board_id, linked_task_id, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [
+        input.station_id,
+        input.unit_id || null,
+        input.horizon,
+        input.title,
+        input.details || null,
+        input.urgency || 'Normal',
+        input.status || 'Open',
+        primary,
+        input.due_at || null,
+        input.linked_board_id || null,
+        input.linked_task_id || null,
+        input.created_by,
+      ]
+    );
+    const item = r.rows[0];
+    if (assignees.length) {
+      const ops = require('./ops-usability');
+      await ops.setActAssignees(item.id, assignees, input.created_by, c);
+      item.assignees = await ops.listActAssignees(item.id, c);
+    }
+    return item;
+  });
 }
 
 async function updateActItem(id, patch, actorEmail) {
@@ -262,12 +267,22 @@ async function updateActItem(id, patch, actorEmail) {
   return r.rows[0] || null;
 }
 
-async function saveHandoverSections(handoverId, stationId, sections = {}) {
+async function saveHandoverSections(handoverId, stationId, sections = {}, client = null) {
+  const q = client || pool;
   const rows = [];
-  for (const meta of HANDOVER_SECTION_CATALOG) {
+  const catalog = catalogSections({ includeLegacy: true });
+  for (const meta of catalog) {
+    if (!Object.prototype.hasOwnProperty.call(sections, meta.key)) continue;
     const body = sections[meta.key];
-    if (body == null || String(body).trim() === '') continue;
-    const r = await pool.query(
+    const text = body == null ? '' : String(body);
+    if (text.trim() === '') {
+      await q.query(`DELETE FROM cr_handover_sections WHERE handover_id=$1 AND section_key=$2`, [
+        handoverId,
+        meta.key,
+      ]);
+      continue;
+    }
+    const r = await q.query(
       `INSERT INTO cr_handover_sections (
          handover_id, station_id, section_key, section_label, body_text, sort_order
        ) VALUES ($1,$2,$3,$4,$5,$6)
@@ -276,7 +291,7 @@ async function saveHandoverSections(handoverId, stationId, sections = {}) {
          section_label = EXCLUDED.section_label,
          sort_order = EXCLUDED.sort_order
        RETURNING *`,
-      [handoverId, stationId, meta.key, meta.label, String(body), meta.sort]
+      [handoverId, stationId, meta.key, meta.label, text, meta.sort]
     );
     rows.push(r.rows[0]);
   }
@@ -291,14 +306,16 @@ async function getHandoverSections(handoverId) {
   return r.rows;
 }
 
-async function saveHandoverWorkOrders(handoverId, stationId, rows = []) {
+async function saveHandoverWorkOrders(handoverId, stationId, rows = [], client = null) {
+  const q = client || pool;
+  await q.query(`DELETE FROM cr_handover_work_orders WHERE handover_id=$1`, [handoverId]);
   const out = [];
   let order = 0;
   for (const row of rows || []) {
     const woNumber = String(row.wo_number || row.woNumber || '').trim();
     const description = String(row.description || '').trim();
     if (!woNumber && !description) continue;
-    const r = await pool.query(
+    const r = await q.query(
       `INSERT INTO cr_handover_work_orders (
          handover_id, station_id, sort_order, wo_number, description,
          maintainx_wo_id, maintainx_wo_label_snapshot
@@ -318,7 +335,9 @@ async function saveHandoverWorkOrders(handoverId, stationId, rows = []) {
   return out;
 }
 
-async function saveHandoverUnitConditions(handoverId, stationId, rows = []) {
+async function saveHandoverUnitConditions(handoverId, stationId, rows = [], client = null) {
+  const q = client || pool;
+  await q.query(`DELETE FROM cr_handover_unit_conditions WHERE handover_id=$1`, [handoverId]);
   const out = [];
   let order = 0;
   for (const row of rows || []) {
@@ -330,10 +349,10 @@ async function saveHandoverUnitConditions(handoverId, stationId, rows = []) {
     const notes = String(row.notes || '').trim();
     if (!unitId && !nameSnap && !fluffed && !oberlin && !bypasses && !notes) continue;
     if (unitId) {
-      const chk = await pool.query(
-        `SELECT id, name FROM cr_units WHERE id=$1 AND station_id=$2`,
-        [unitId, stationId]
-      );
+      const chk = await q.query(`SELECT id, name FROM cr_units WHERE id=$1 AND station_id=$2`, [
+        unitId,
+        stationId,
+      ]);
       if (!chk.rowCount) {
         const err = new Error('Unit does not belong to this station');
         err.code = 'CR_UNIT_STATION_MISMATCH';
@@ -342,7 +361,7 @@ async function saveHandoverUnitConditions(handoverId, stationId, rows = []) {
       }
       if (!nameSnap) row.unit_name_snapshot = chk.rows[0].name;
     }
-    const r = await pool.query(
+    const r = await q.query(
       `INSERT INTO cr_handover_unit_conditions (
          handover_id, station_id, sort_order, unit_id, unit_name_snapshot,
          maintainx_asset_id, maintainx_asset_label_snapshot,
@@ -386,6 +405,12 @@ async function getHandoverUnitConditions(handoverId) {
 async function buildPrintableHandover(handoverId) {
   const h = await pool.query(`SELECT * FROM cr_handovers WHERE id=$1`, [handoverId]);
   if (!h.rowCount) return null;
+  if (h.rows[0].status === 'draft') {
+    const err = new Error('Draft handovers are not printable');
+    err.status = 409;
+    err.code = 'DRAFT_NOT_PRINTABLE';
+    throw err;
+  }
   const sections = await getHandoverSections(handoverId);
   let workOrders = [];
   let unitConditions = [];

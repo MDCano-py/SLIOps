@@ -26,6 +26,7 @@
   let handoverSaveTimer = null;
   let handoverSaveChain = Promise.resolve();
   let handoverHistoryFilters = {};
+  let handoverConflict = null; // { server } when revision conflict; blocks autosave
   let mandatoryTimer = null;
 
   const format = (d) => (d ? new Date(d).toLocaleString() : '—');
@@ -82,21 +83,29 @@
           ${n.urgency ? `<span class="wos-cr-pill">${esc(n.urgency)}</span>` : ''}
           <p class="wos-cr-detail">${esc(n.body_text || '')}</p>
           <small>${esc(n.created_by || '')} · ${esc(format(n.created_at))}</small>
-          <div><button type="button" class="wos-cr-small-btn" data-cr-mand-ack="${esc(n.id)}" data-station="${esc(n.station_id || '')}">Acknowledge</button></div>
+          <div><button type="button" class="wos-cr-small-btn" data-cr-mand-ack="${esc(n.id)}" data-note-version="${esc(n.note_version || 1)}" data-station="${esc(n.station_id || '')}">Acknowledge</button></div>
         </div>`
       )
       .join('');
     root.hidden = false;
   }
 
-  /** Returns outstanding mandatory-note count (0 when clear or unavailable). */
+  /** Returns outstanding mandatory-note count. Auth audience is server-resolved (no station_id). */
   async function checkMandatory() {
     try {
-      const r = await api('/notes/mandatory', 'GET', null, stationId ? { station_id: stationId } : {});
+      const r = await api('/notes/mandatory', 'GET');
+      if (r.schema_pending) {
+        showMandatoryAck([]);
+        return 0;
+      }
       const notes = r.notes || [];
       showMandatoryAck(notes);
       return notes.length;
-    } catch {
+    } catch (e) {
+      if (e && (e.status === 503 || e.code === 'CR_ACK_GATE_UNAVAILABLE')) {
+        note('Unable to verify mandatory acknowledgements', true);
+        return -1;
+      }
       return 0;
     }
   }
@@ -961,30 +970,48 @@
     return handoverDraft;
   }
 
+  function setHandoverConflict(serverDraft) {
+    handoverConflict = serverDraft ? { server: serverDraft } : null;
+    const actions = byId('crHandoverConflictActions');
+    if (actions) actions.hidden = !handoverConflict;
+  }
+
   /** Serialized draft save (PUT with draft_revision). */
-  function saveHandoverDraftNow() {
+  function saveHandoverDraftNow({ forceResolve = false } = {}) {
     clearTimeout(handoverSaveTimer);
     handoverSaveChain = handoverSaveChain
       .catch(() => {})
       .then(async () => {
         if (!stationId) return;
+        if (handoverConflict && !forceResolve) {
+          setHandoverStatus('Conflict — local changes preserved. Resolve before saving.', true);
+          return;
+        }
         setHandoverStatus('Saving draft…');
         try {
           const d = await ensureHandoverDraft();
+          const expected =
+            forceResolve && handoverConflict?.server
+              ? handoverConflict.server.draft_revision
+              : d.draft_revision;
           const r = await api('/handovers/draft/' + encodeURIComponent(d.id), 'PUT', {
             ...collectHandoverBody(),
-            draft_revision: d.draft_revision,
+            draft_revision: expected,
           });
           handoverDraft = r.draft || d;
           handoverDirty = false;
+          setHandoverConflict(null);
           handoverLoadedKey = handoverDraft.id + ':' + handoverDraft.draft_revision;
           setHandoverStatus('Draft saved ' + new Date(r.saved_at || Date.now()).toLocaleTimeString());
         } catch (e) {
           if (e.code === 'DRAFT_REVISION_CONFLICT' && e.payload?.current) {
-            handoverDraft = e.payload.current;
-            setHandoverStatus('Draft was updated elsewhere — next save will overwrite it', true);
+            // Preserve local form state; do not adopt server body or auto-overwrite.
+            setHandoverConflict(e.payload.current);
+            if (handoverDraft) handoverDraft.draft_revision = e.payload.current.draft_revision;
+            setHandoverStatus('Conflict — local changes preserved. Resolve before saving.', true);
           } else if (e.code === 'DRAFT_NOT_FOUND') {
             handoverDraft = null;
+            setHandoverConflict(null);
             setHandoverStatus('Draft no longer exists — next save will start a new draft', true);
           } else {
             setHandoverStatus('Draft not saved: ' + e.message, true);
@@ -997,6 +1024,10 @@
 
   function scheduleHandoverAutosave() {
     handoverDirty = true;
+    if (handoverConflict) {
+      setHandoverStatus('Unsaved changes (conflict — resolve first)', true);
+      return;
+    }
     setHandoverStatus('Unsaved changes…');
     clearTimeout(handoverSaveTimer);
     handoverSaveTimer = setTimeout(() => {
@@ -1169,7 +1200,8 @@
             ? rows
                 .map((x) => {
                   const who = (x.acknowledged || []).map((a) => a.user_email).filter(Boolean);
-                  return `<div class="wos-ops-item"><strong>${esc(x.note?.title || 'Note')}</strong><span class="wos-cr-pill">v${esc(x.note_version)}</span><span class="wos-cr-pill">${esc(x.acknowledged_count)} acknowledged</span><small>${esc(who.join(', ') || 'No acknowledgements yet')}</small></div>`;
+                  const pending = (x.pending || []).filter(Boolean);
+                  return `<div class="wos-ops-item"><strong>${esc(x.note?.title || 'Note')}</strong><span class="wos-cr-pill">v${esc(x.note_version)}</span><span class="wos-cr-pill">${esc(x.acknowledged_count)} acknowledged</span><span class="wos-cr-pill">${esc(x.pending_count ?? pending.length)} pending</span><small>Acknowledged: ${esc(who.join(', ') || 'none')}</small><small>Pending: ${esc(pending.join(', ') || 'none')}</small></div>`;
                 })
                 .join('')
             : '<p>No acknowledgement-required notes.</p>'
@@ -1572,7 +1604,26 @@
       );
       byId('crHandoverSaveDraft')?.addEventListener('click', () =>
         safe(async () => {
-          await saveHandoverDraftNow();
+          await saveHandoverDraftNow({ forceResolve: !!handoverConflict });
+        })
+      );
+      byId('crHandoverKeepLocal')?.addEventListener('click', () =>
+        safe(async () => {
+          if (!handoverConflict?.server) return;
+          await saveHandoverDraftNow({ forceResolve: true });
+        })
+      );
+      byId('crHandoverLoadServer')?.addEventListener('click', () =>
+        safe(async () => {
+          if (!handoverConflict?.server) return;
+          const server = handoverConflict.server;
+          applyDraftRecord(server);
+          populateHandoverForm(server);
+          handoverDraft = server;
+          handoverDirty = false;
+          setHandoverConflict(null);
+          handoverLoadedKey = server.id + ':' + server.draft_revision;
+          setHandoverStatus('Loaded server draft (rev ' + (server.draft_revision ?? 1) + ')');
         })
       );
       byId('crHandoverDiscardDraft')?.addEventListener('click', () =>
@@ -1584,6 +1635,7 @@
             await api('/handovers/draft/' + encodeURIComponent(handoverDraft.id), 'DELETE');
           }
           handoverDraft = null;
+          setHandoverConflict(null);
           resetHandoverForm();
           setHandoverStatus('Draft discarded');
           await refreshHandovers();
@@ -1771,7 +1823,8 @@
         safe(async () => {
           try {
             await api('/notes/' + encodeURIComponent(btn.dataset.crMandAck) + '/ack', 'POST', {
-              station_id: btn.dataset.station || stationId || undefined,
+              note_version: Number(btn.dataset.noteVersion || 1),
+              station_id: btn.dataset.station || undefined,
             });
           } catch (err) {
             btn.disabled = false;

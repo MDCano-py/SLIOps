@@ -25,9 +25,70 @@ function uniqEmails(list) {
   return out;
 }
 
-async function setAssignees(table, idColumn, id, emails, assignedBy) {
+function schemaMissingError(err) {
+  return String(err && err.code) === '42P01' || /does not exist/i.test(String(err && err.message || ''));
+}
+
+async function validateDirectoryEmails(emails) {
   const clean = uniqEmails(emails);
-  await tx(async (c) => {
+  if (!clean.length) return clean;
+  const { listEmployees } = require('../user-directory');
+  for (const email of clean) {
+    let matches;
+    try {
+      matches = await listEmployees({ q: email });
+    } catch (err) {
+      const e = new Error('Unable to verify employee directory identity');
+      e.status = 503;
+      e.code = 'DIRECTORY_UNAVAILABLE';
+      e.detail = err.message;
+      throw e;
+    }
+    const known = (matches || []).find(
+      (row) => String(row.email || row.userPrincipalName || '').trim().toLowerCase() === email
+    );
+    if (!known) {
+      const e = new Error('Employee email is not a provisioned WOS directory identity');
+      e.status = 422;
+      e.code = 'UNKNOWN_ASSIGNEE';
+      throw e;
+    }
+  }
+  return clean;
+}
+
+async function recordAssigneeHistory(c, entityType, entityId, email, action, actorEmail) {
+  try {
+    await c.query(
+      `INSERT INTO cr_assignee_history (entity_type, entity_id, employee_email, action, actor_email)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [entityType, entityId, email, action, actorEmail || null]
+    );
+  } catch (err) {
+    if (schemaMissingError(err)) return;
+    throw err;
+  }
+}
+
+async function setAssignees(table, idColumn, id, emails, assignedBy, entityType, client = null) {
+  const clean = await validateDirectoryEmails(emails);
+  const run = async (c) => {
+    let existing = [];
+    try {
+      existing = (
+        await c.query(`SELECT employee_email FROM ${table} WHERE ${idColumn}=$1`, [id])
+      ).rows.map((r) => normEmail(r.employee_email));
+    } catch (err) {
+      if (schemaMissingError(err)) {
+        const e = new Error('Assignee persistence unavailable (migration 033 required)');
+        e.status = 503;
+        e.code = 'ASSIGNEE_SCHEMA_MISSING';
+        throw e;
+      }
+      throw err;
+    }
+    const next = new Set(clean);
+    const prev = new Set(existing);
     await c.query(`DELETE FROM ${table} WHERE ${idColumn}=$1`, [id]);
     for (const email of clean) {
       await c.query(
@@ -35,40 +96,52 @@ async function setAssignees(table, idColumn, id, emails, assignedBy) {
          VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
         [id, email, assignedBy || null]
       );
+      if (!prev.has(email)) {
+        await recordAssigneeHistory(c, entityType, id, email, 'assigned', assignedBy);
+      }
     }
-  });
-  return clean;
+    for (const email of existing) {
+      if (!next.has(email)) {
+        await recordAssigneeHistory(c, entityType, id, email, 'unassigned', assignedBy);
+      }
+    }
+    return clean;
+  };
+  if (client) return run(client);
+  return tx(run);
 }
 
-async function listAssignees(table, idColumn, id) {
+async function listAssignees(table, idColumn, id, client = null) {
+  const q = client || pool;
   try {
-    const r = await pool.query(
+    const r = await q.query(
       `SELECT employee_email, assigned_at, assigned_by FROM ${table} WHERE ${idColumn}=$1 ORDER BY employee_email`,
       [id]
     );
     return r.rows;
-  } catch {
-    return [];
+  } catch (err) {
+    if (schemaMissingError(err)) return [];
+    throw err;
   }
 }
 
-async function setBoardAssignees(boardId, emails, assignedBy) {
-  return setAssignees('cr_board_assignees', 'board_id', boardId, emails, assignedBy);
+async function setBoardAssignees(boardId, emails, assignedBy, client = null) {
+  return setAssignees('cr_board_assignees', 'board_id', boardId, emails, assignedBy, 'board', client);
 }
-async function listBoardAssignees(boardId) {
-  return listAssignees('cr_board_assignees', 'board_id', boardId);
+async function listBoardAssignees(boardId, client = null) {
+  return listAssignees('cr_board_assignees', 'board_id', boardId, client);
 }
-async function setNoteAssignees(noteId, emails, assignedBy) {
-  return setAssignees('cr_note_assignees', 'note_id', noteId, emails, assignedBy);
+async function setNoteAssignees(noteId, emails, assignedBy, client = null) {
+  return setAssignees('cr_note_assignees', 'note_id', noteId, emails, assignedBy, 'note', client);
 }
-async function listNoteAssignees(noteId) {
-  return listAssignees('cr_note_assignees', 'note_id', noteId);
+async function listNoteAssignees(noteId, client = null) {
+  return listAssignees('cr_note_assignees', 'note_id', noteId, client);
 }
-async function setActAssignees(actId, emails, assignedBy) {
-  return setAssignees('cr_act_assignees', 'act_id', actId, emails, assignedBy);
+async function setActAssignees(actId, emails, assignedBy, client = null) {
+  return setAssignees('cr_act_assignees', 'act_id', actId, emails, assignedBy, 'act', client);
 }
-async function listActAssignees(actId) {
-  return listAssignees('cr_act_assignees', 'act_id', actId);
+async function listActAssignees(actId, client = null) {
+  return listAssignees('cr_act_assignees', 'act_id', actId, client);
 }
 
 function validateEventWindow({ event_started_at, event_ended_at, ongoing }) {
@@ -100,7 +173,6 @@ function validateEventWindow({ event_started_at, event_ended_at, ongoing }) {
       throw err;
     }
   } else if (!ongoing) {
-    // Allow empty end only when marked ongoing
     const err = new Error('Event end is required unless the event is ongoing');
     err.status = 400;
     err.code = 'EVENT_END_REQUIRED';
@@ -109,16 +181,26 @@ function validateEventWindow({ event_started_at, event_ended_at, ongoing }) {
   return { startIso: start.toISOString(), endIso: event_ended_at ? new Date(event_ended_at).toISOString() : null };
 }
 
-async function listOutstandingMandatoryNotes({ userEmail, stationId = null } = {}) {
+/**
+ * List outstanding mandatory notes for the authenticated user's authorized audience.
+ * @param {{ userEmail: string, allowedStationIds?: string[]|null }} opts
+ *   allowedStationIds: null = all stations (elevated / unscoped); array = station-scoped filter.
+ *   Never use a client-supplied single station_id to narrow the gate.
+ */
+async function listOutstandingMandatoryNotes({ userEmail, allowedStationIds = null } = {}) {
   const email = normEmail(userEmail);
   if (!email) return [];
-  try {
-    const params = [email];
-    let stationClause = '';
-    if (stationId) {
-      params.push(stationId);
-      stationClause = `AND (n.audience_scope = 'control_room' OR n.station_id = $${params.length})`;
+  const params = [email];
+  let stationClause = '';
+  if (Array.isArray(allowedStationIds)) {
+    if (allowedStationIds.length === 0) {
+      stationClause = `AND n.audience_scope = 'control_room'`;
+    } else {
+      params.push(allowedStationIds);
+      stationClause = `AND (n.audience_scope = 'control_room' OR n.station_id = ANY($${params.length}::uuid[]))`;
     }
+  }
+  try {
     const r = await pool.query(
       `SELECT n.*
        FROM cr_station_notes n
@@ -136,17 +218,40 @@ async function listOutstandingMandatoryNotes({ userEmail, stationId = null } = {
     );
     return r.rows;
   } catch (err) {
-    if (String(err && err.code) === '42P01' || /cr_note_acknowledgements|requires_ack/i.test(String(err && err.message))) {
-      return [];
+    if (schemaMissingError(err) || /requires_ack|cr_note_acknowledgements/i.test(String(err && err.message))) {
+      const e = new Error('Mandatory acknowledgement schema unavailable');
+      e.status = 503;
+      e.code = 'CR_ACK_SCHEMA_MISSING';
+      e.cause = err;
+      throw e;
     }
     throw err;
   }
 }
 
-async function acknowledgeNote({ noteId, userEmail, stationId = null }) {
+function noteInAudience(note, allowedStationIds) {
+  if (!note) return false;
+  if (note.audience_scope === 'control_room') return true;
+  if (!Array.isArray(allowedStationIds)) return true;
+  return allowedStationIds.includes(String(note.station_id));
+}
+
+async function acknowledgeNote({
+  noteId,
+  userEmail,
+  expectedNoteVersion = null,
+  allowedStationIds = null,
+  stationId = null,
+}) {
   const email = normEmail(userEmail);
+  if (expectedNoteVersion == null || expectedNoteVersion === '') {
+    const err = new Error('note_version is required');
+    err.status = 400;
+    err.code = 'NOTE_VERSION_REQUIRED';
+    throw err;
+  }
   return tx(async (c) => {
-    const note = (await c.query(`SELECT * FROM cr_station_notes WHERE id=$1`, [noteId])).rows[0];
+    const note = (await c.query(`SELECT * FROM cr_station_notes WHERE id=$1 FOR UPDATE`, [noteId])).rows[0];
     if (!note) {
       const err = new Error('Note not found');
       err.status = 404;
@@ -159,22 +264,76 @@ async function acknowledgeNote({ noteId, userEmail, stationId = null }) {
       err.code = 'ACK_NOT_REQUIRED';
       throw err;
     }
+    if (!noteInAudience(note, allowedStationIds)) {
+      const err = new Error('Note is outside authorized audience');
+      err.status = 403;
+      err.code = 'NOTE_AUDIENCE_FORBIDDEN';
+      throw err;
+    }
+    const currentVersion = Number(note.note_version || 1);
+    if (Number(expectedNoteVersion) !== currentVersion) {
+      const err = new Error('Note revision mismatch — re-read the note and acknowledge again');
+      err.status = 409;
+      err.code = 'NOTE_REVISION_STALE';
+      err.current = note;
+      throw err;
+    }
     const r = await c.query(
       `INSERT INTO cr_note_acknowledgements (note_id, note_version, user_email, station_id)
        VALUES ($1,$2,$3,$4)
        ON CONFLICT (note_id, note_version, user_email) DO NOTHING
        RETURNING *`,
-      [note.id, note.note_version || 1, email, stationId || note.station_id || null]
+      [note.id, currentVersion, email, stationId || note.station_id || null]
     );
     if (r.rows[0]) return { acknowledgement: r.rows[0], duplicate: false, note };
     const existing = (
       await c.query(
         `SELECT * FROM cr_note_acknowledgements WHERE note_id=$1 AND note_version=$2 AND lower(user_email)=$3`,
-        [note.id, note.note_version || 1, email]
+        [note.id, currentVersion, email]
       )
     ).rows[0];
     return { acknowledgement: existing, duplicate: true, note };
   });
+}
+
+async function resolveNoteAudienceEmails(note) {
+  const emails = new Set();
+  const params = [];
+  let stationFilter = '';
+  if (note.audience_scope === 'station' && note.station_id) {
+    params.push(note.station_id);
+    stationFilter = `AND station_id = $1`;
+  }
+  try {
+    const shiftOps = await pool.query(
+      `SELECT DISTINCT lower(a.operator_email) AS email
+       FROM cr_shift_assignments a
+       JOIN cr_shifts s ON s.id = a.shift_id
+       WHERE s.starts_at > now() - interval '14 days'
+         ${note.audience_scope === 'station' && note.station_id ? 'AND s.station_id = $1' : ''}`,
+      note.audience_scope === 'station' && note.station_id ? [note.station_id] : []
+    );
+    for (const row of shiftOps.rows) if (row.email) emails.add(row.email);
+
+    const sched = await pool.query(
+      `SELECT DISTINCT lower(operator_email) AS email
+       FROM cr_schedule_assignments
+       WHERE work_date >= (CURRENT_DATE - 14)
+         ${stationFilter}`,
+      params
+    );
+    for (const row of sched.rows) if (row.email) emails.add(row.email);
+  } catch {
+    /* tables may vary */
+  }
+  try {
+    const assignees = await listNoteAssignees(note.id);
+    for (const a of assignees) emails.add(normEmail(a.employee_email));
+  } catch {
+    /* ignore */
+  }
+  if (note.created_by) emails.add(normEmail(note.created_by));
+  return [...emails].filter(Boolean);
 }
 
 async function noteAckReport({ noteId = null, stationId = null, limit = 100 } = {}) {
@@ -204,14 +363,61 @@ async function noteAckReport({ noteId = null, stationId = null, limit = 100 } = 
         [n.id, n.note_version || 1]
       )
     ).rows;
+    const ackedEmails = new Set(acks.map((a) => normEmail(a.user_email)));
+    const audience = await resolveNoteAudienceEmails(n);
+    const pending = audience.filter((e) => !ackedEmails.has(e));
     out.push({
       note: n,
       acknowledged: acks,
       acknowledged_count: acks.length,
+      pending,
+      pending_count: pending.length,
+      audience,
       note_version: n.note_version || 1,
     });
   }
   return out;
+}
+
+async function assertHandoverRelationships(
+  { stationId, outgoingShiftId, departingEmail, incomingEmail, unitIds = [] },
+  client = null
+) {
+  const q = client || pool;
+  const st = await q.query(`SELECT id FROM cr_stations WHERE id=$1`, [stationId]);
+  if (!st.rowCount) {
+    const err = new Error('Station not found');
+    err.status = 400;
+    err.code = 'STATION_NOT_FOUND';
+    throw err;
+  }
+  if (outgoingShiftId) {
+    const sh = await q.query(`SELECT id, station_id FROM cr_shifts WHERE id=$1`, [outgoingShiftId]);
+    if (!sh.rowCount) {
+      const err = new Error('Outgoing shift not found');
+      err.status = 400;
+      err.code = 'SHIFT_NOT_FOUND';
+      throw err;
+    }
+    if (String(sh.rows[0].station_id) !== String(stationId)) {
+      const err = new Error('Outgoing shift does not belong to this station');
+      err.status = 400;
+      err.code = 'SHIFT_STATION_MISMATCH';
+      throw err;
+    }
+  }
+  const emails = [departingEmail, incomingEmail].filter(Boolean);
+  if (emails.length) await validateDirectoryEmails(emails);
+  for (const unitId of unitIds || []) {
+    if (!unitId) continue;
+    const u = await q.query(`SELECT id FROM cr_units WHERE id=$1 AND station_id=$2`, [unitId, stationId]);
+    if (!u.rowCount) {
+      const err = new Error('Unit does not belong to this station');
+      err.status = 400;
+      err.code = 'CR_UNIT_STATION_MISMATCH';
+      throw err;
+    }
+  }
 }
 
 async function getOrCreateHandoverDraft({
@@ -233,6 +439,7 @@ async function getOrCreateHandoverDraft({
     )
   ).rows[0];
   if (existing) return existing;
+
   let shiftId = outgoingShiftId || null;
   if (!shiftId) {
     shiftId = (
@@ -248,6 +455,13 @@ async function getOrCreateHandoverDraft({
     err.code = 'CR_NO_ACTIVE_SHIFT';
     throw err;
   }
+  await assertHandoverRelationships({
+    stationId,
+    outgoingShiftId: shiftId,
+    departingEmail: departingOperatorEmail,
+    incomingEmail: incomingOperatorEmail,
+  });
+
   const id = generateId();
   const r = await pool.query(
     `INSERT INTO cr_handovers (
@@ -271,6 +485,15 @@ async function getOrCreateHandoverDraft({
   return r.rows[0];
 }
 
+function requireDraftRevision(expectedRevision) {
+  if (expectedRevision == null || expectedRevision === '') {
+    const err = new Error('draft_revision is required');
+    err.status = 400;
+    err.code = 'DRAFT_REVISION_REQUIRED';
+    throw err;
+  }
+}
+
 async function saveHandoverDraft({
   draftId,
   ownerEmail,
@@ -281,6 +504,7 @@ async function saveHandoverDraft({
   unitConditions = null,
 }) {
   const email = normEmail(ownerEmail);
+  requireDraftRevision(expectedRevision);
   return tx(async (c) => {
     const cur = (await c.query(`SELECT * FROM cr_handovers WHERE id=$1 FOR UPDATE`, [draftId])).rows[0];
     if (!cur) {
@@ -301,13 +525,29 @@ async function saveHandoverDraft({
       err.code = 'DRAFT_FORBIDDEN';
       throw err;
     }
-    if (expectedRevision != null && Number(cur.draft_revision) !== Number(expectedRevision)) {
+    if (Number(cur.draft_revision) !== Number(expectedRevision)) {
       const err = new Error('Draft was updated elsewhere');
       err.status = 409;
       err.code = 'DRAFT_REVISION_CONFLICT';
       err.current = cur;
       throw err;
     }
+
+    const nextShiftId = patch.outgoing_shift_id ?? cur.outgoing_shift_id;
+    const unitIds = Array.isArray(unitConditions)
+      ? unitConditions.map((r) => r.unit_id || r.unitId).filter(Boolean)
+      : [];
+    await assertHandoverRelationships(
+      {
+        stationId: cur.station_id,
+        outgoingShiftId: nextShiftId,
+        departingEmail: patch.departing_operator_email,
+        incomingEmail: patch.incoming_operator_email,
+        unitIds,
+      },
+      c
+    );
+
     const nextRev = Number(cur.draft_revision || 1) + 1;
     const r = await c.query(
       `UPDATE cr_handovers SET
@@ -334,13 +574,13 @@ async function saveHandoverDraft({
     const row = r.rows[0];
     const parity = require('./parity');
     if (sections && typeof sections === 'object') {
-      await parity.saveHandoverSections(row.id, row.station_id, sections);
+      await parity.saveHandoverSections(row.id, row.station_id, sections, c);
     }
     if (Array.isArray(workOrders)) {
-      await parity.saveHandoverWorkOrders(row.id, row.station_id, workOrders);
+      await parity.saveHandoverWorkOrders(row.id, row.station_id, workOrders, c);
     }
     if (Array.isArray(unitConditions)) {
-      await parity.saveHandoverUnitConditions(row.id, row.station_id, unitConditions);
+      await parity.saveHandoverUnitConditions(row.id, row.station_id, unitConditions, c);
     }
     return row;
   });
@@ -367,6 +607,16 @@ async function submitHandoverDraft({ draftId, ownerEmail, expectedRevision, comp
       err.code = 'DRAFT_NOT_FOUND';
       throw err;
     }
+    if (cur.status === 'submitted') {
+      const owner = normEmail(cur.draft_owner_email || cur.submitted_by || cur.outgoing_by);
+      if (owner === email) {
+        return { ...cur, _idempotent: true };
+      }
+      const err = new Error('Handover already submitted');
+      err.status = 409;
+      err.code = 'DRAFT_ALREADY_SUBMITTED';
+      throw err;
+    }
     if (cur.status !== 'draft') {
       const err = new Error('Handover already submitted');
       err.status = 409;
@@ -379,7 +629,8 @@ async function submitHandoverDraft({ draftId, ownerEmail, expectedRevision, comp
       err.code = 'DRAFT_FORBIDDEN';
       throw err;
     }
-    if (expectedRevision != null && Number(cur.draft_revision) !== Number(expectedRevision)) {
+    requireDraftRevision(expectedRevision);
+    if (Number(cur.draft_revision) !== Number(expectedRevision)) {
       const err = new Error('Draft was updated elsewhere');
       err.status = 409;
       err.code = 'DRAFT_REVISION_CONFLICT';
@@ -392,6 +643,15 @@ async function submitHandoverDraft({ draftId, ownerEmail, expectedRevision, comp
       err.code = 'SHIFT_REQUIRED';
       throw err;
     }
+    await assertHandoverRelationships(
+      {
+        stationId: cur.station_id,
+        outgoingShiftId: cur.outgoing_shift_id,
+        departingEmail: cur.departing_operator_email,
+        incomingEmail: cur.incoming_operator_email,
+      },
+      c
+    );
     const r = await c.query(
       `UPDATE cr_handovers SET
          status='submitted',
@@ -401,10 +661,20 @@ async function submitHandoverDraft({ draftId, ownerEmail, expectedRevision, comp
          outgoing_at=now(),
          draft_revision = draft_revision + 1,
          draft_updated_at=now()
-       WHERE id=$1 RETURNING *`,
+       WHERE id=$1 AND status='draft' RETURNING *`,
       [draftId, email]
     );
     const row = r.rows[0];
+    if (!row) {
+      const again = (await c.query(`SELECT * FROM cr_handovers WHERE id=$1`, [draftId])).rows[0];
+      if (again && again.status === 'submitted' && normEmail(again.submitted_by || again.outgoing_by) === email) {
+        return { ...again, _idempotent: true };
+      }
+      const err = new Error('Handover already submitted');
+      err.status = 409;
+      err.code = 'DRAFT_ALREADY_SUBMITTED';
+      throw err;
+    }
     if (completeOutgoingShift && row.outgoing_shift_id) {
       await c.query(
         `UPDATE cr_shifts SET status='completed', ends_at=COALESCE(ends_at, now()), updated_at=now()
@@ -473,43 +743,48 @@ async function listSubmittedHandovers({
 }
 
 async function latestHandoverSummaries(stationId) {
-  const latest = (
-    await pool.query(
-      `SELECT * FROM cr_handovers
+  const latest =
+    (
+      await pool.query(
+        `SELECT * FROM cr_handovers
        WHERE station_id=$1 AND status='submitted'
        ORDER BY COALESCE(submitted_at, outgoing_at) DESC LIMIT 1`,
-      [stationId]
-    )
-  ).rows[0] || null;
-  const day = (
-    await pool.query(
-      `SELECT * FROM cr_handovers
+        [stationId]
+      )
+    ).rows[0] || null;
+  const day =
+    (
+      await pool.query(
+        `SELECT * FROM cr_handovers
        WHERE station_id=$1 AND status='submitted' AND lower(COALESCE(shift_label,'')) IN ('day','days')
        ORDER BY COALESCE(submitted_at, outgoing_at) DESC LIMIT 1`,
-      [stationId]
-    )
-  ).rows[0] || null;
-  const night = (
-    await pool.query(
-      `SELECT * FROM cr_handovers
+        [stationId]
+      )
+    ).rows[0] || null;
+  const night =
+    (
+      await pool.query(
+        `SELECT * FROM cr_handovers
        WHERE station_id=$1 AND status='submitted' AND lower(COALESCE(shift_label,'')) IN ('night','nights')
        ORDER BY COALESCE(submitted_at, outgoing_at) DESC LIMIT 1`,
-      [stationId]
-    )
-  ).rows[0] || null;
+        [stationId]
+      )
+    ).rows[0] || null;
   return { latest, day, night };
 }
 
 async function getActiveDraft(stationId, ownerEmail) {
   const email = normEmail(ownerEmail);
   return (
-    await pool.query(
-      `SELECT * FROM cr_handovers
+    (
+      await pool.query(
+        `SELECT * FROM cr_handovers
        WHERE station_id=$1 AND status='draft' AND lower(draft_owner_email)=$2
        ORDER BY draft_updated_at DESC NULLS LAST LIMIT 1`,
-      [stationId, email]
-    )
-  ).rows[0] || null;
+        [stationId, email]
+      )
+    ).rows[0] || null
+  );
 }
 
 /** Paths allowed while mandatory note acknowledgements are outstanding. */
@@ -530,6 +805,7 @@ module.exports = {
   uniqEmails,
   normEmail,
   validateEventWindow,
+  validateDirectoryEmails,
   setBoardAssignees,
   listBoardAssignees,
   setNoteAssignees,
@@ -539,6 +815,8 @@ module.exports = {
   listOutstandingMandatoryNotes,
   acknowledgeNote,
   noteAckReport,
+  noteInAudience,
+  assertHandoverRelationships,
   getOrCreateHandoverDraft,
   saveHandoverDraft,
   discardHandoverDraft,
@@ -547,6 +825,7 @@ module.exports = {
   latestHandoverSummaries,
   getActiveDraft,
   isAckGateExemptPath,
+  schemaMissingError,
   nowIso,
   generateId,
 };

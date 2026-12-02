@@ -9451,6 +9451,10 @@
    <div class="wos-ops-grid" id="crHandoverLatest"></div>
    <div class="wos-ops-card"><h3>Shift handover</h3>
     <div class="wos-ops-row" style="justify-content:space-between;width:100%"><span id="crHandoverSaveStatus" class="wos-ops-muted">No draft loaded</span>
+     <div class="wos-ops-row" id="crHandoverConflictActions" hidden>
+      <button type="button" id="crHandoverKeepLocal">Keep my changes</button>
+      <button type="button" id="crHandoverLoadServer" class="wos-ops-btn-secondary">Load server draft</button>
+     </div>
      <div class="wos-ops-row"><button type="button" id="crHandoverSaveDraft">Save Draft</button><button type="button" id="crHandoverDiscardDraft" class="wos-ops-btn-secondary">Discard Draft</button></div>
     </div>
     <form id="crHandoverForm" class="wos-ops-form"><label>Departing operator<select name="departing_operator_email" id="crHoDeparting"><option value="">Select operator</option></select></label><label>Incoming operator<select name="incoming_operator_email" id="crHoIncoming"><option value="">Select operator</option></select></label><label>Shift<select name="shift_label"><option value="Day">Day</option><option value="Night">Night</option></select></label><label class="wos-cr-wide">General notes<textarea name="outgoing_note" rows="2"></textarea></label><div id="crHandoverSections" class="wos-cr-wide"></div><div class="wos-cr-wide"><h4>Work orders</h4><table class="wos-cr-quick-table" id="crHoWoTable"><thead><tr><th>WO #</th><th>Description</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoWoAdd">Add work order</button></div><div class="wos-cr-wide"><h4>Unit conditions</h4><table class="wos-cr-quick-table" id="crHoUnitTable"><thead><tr><th>Unit</th><th>Fluffed</th><th>Oberlin</th><th>Bypasses</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table><button type="button" id="crHoUnitAdd">Add unit</button></div><label class="wos-ops-check"><input type="checkbox" name="complete_outgoing_shift"> Complete outgoing shift</label><button type="submit">Submit handover</button></form>

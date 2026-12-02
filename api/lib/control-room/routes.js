@@ -168,12 +168,25 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   }
 
   // P0: server-side mandatory note acknowledgement gate (exempt list only).
+  // Audience is derived from authorized stations — never from a client station_id alone.
   const opsUsability = require('./ops-usability');
+  async function authorizedStationIdsForActor() {
+    if (hasElevated(permissions) || hasCrPerm(permissions, CONTROL_ROOM_PERMS.supervisor)) {
+      return null; // all stations + control_room notes
+    }
+    try {
+      const stations = await store.listStations();
+      return (stations || []).map((s) => s.id);
+    } catch {
+      return [];
+    }
+  }
   if (actorEmail && canViewControlRoom(permissions) && !opsUsability.isAckGateExemptPath(path, method)) {
     try {
+      const allowedStationIds = await authorizedStationIdsForActor();
       const outstanding = await opsUsability.listOutstandingMandatoryNotes({
         userEmail: actorEmail,
-        stationId: q.station_id || null,
+        allowedStationIds,
       });
       if (outstanding.length) {
         return json(res, 423, {
@@ -194,8 +207,16 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
           })),
         });
       }
-    } catch {
-      // Schema may not include 033 yet — do not block Control Room.
+    } catch (err) {
+      if (err && (err.code === 'CR_ACK_SCHEMA_MISSING' || opsUsability.schemaMissingError(err))) {
+        // Migration 033 not applied — do not block Control Room.
+      } else {
+        return json(res, 503, {
+          error: 'Unable to verify mandatory acknowledgements',
+          code: 'CR_ACK_GATE_UNAVAILABLE',
+          detail: err && err.message,
+        });
+      }
     }
   }
 
@@ -607,13 +628,21 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       owner_email: assignees[0] || body.owner_email || null,
       created_by: actorEmail,
     });
-    try {
-      if (assignees.length) {
+    if (assignees.length) {
+      try {
         await opsUsability.setBoardAssignees(item.id, assignees, actorEmail);
         item.assignees = await opsUsability.listBoardAssignees(item.id);
+      } catch (err) {
+        try {
+          await require('../hub/db/postgres').pool.query(`DELETE FROM cr_board_items WHERE id=$1`, [item.id]);
+        } catch {
+          /* best-effort rollback */
+        }
+        return json(res, err.status || 500, {
+          error: err.message,
+          code: err.code || 'ASSIGNEE_PERSIST_FAILED',
+        });
       }
-    } catch {
-      /* 033 may be unapplied */
     }
     recordSecurityAudit('control_room.board_create', { actor: actorEmail, board_id: item.id, assignees });
     return json(res, 201, { item });
@@ -1118,6 +1147,9 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       if (!doc) return json(res, 404, { error: 'Handover not found' });
       return json(res, 200, doc);
     } catch (err) {
+      if (err && (err.code === 'DRAFT_NOT_PRINTABLE' || err.status === 409)) {
+        return json(res, 409, { error: err.message, code: err.code || 'DRAFT_NOT_PRINTABLE' });
+      }
       return json(res, 503, { error: err.message, code: 'CR_PARITY_UNAVAILABLE' });
     }
   }
@@ -1125,11 +1157,23 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/notes/mandatory' && method === 'GET') {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
-    const notes = await opsUsability.listOutstandingMandatoryNotes({
-      userEmail: actorEmail,
-      stationId: q.station_id || null,
-    });
-    return json(res, 200, { notes, count: notes.length });
+    try {
+      const allowedStationIds = await authorizedStationIdsForActor();
+      const notes = await opsUsability.listOutstandingMandatoryNotes({
+        userEmail: actorEmail,
+        allowedStationIds,
+      });
+      return json(res, 200, { notes, count: notes.length });
+    } catch (err) {
+      if (err && (err.code === 'CR_ACK_SCHEMA_MISSING' || opsUsability.schemaMissingError(err))) {
+        return json(res, 200, { notes: [], count: 0, schema_pending: true });
+      }
+      return json(res, 503, {
+        error: 'Unable to load mandatory notes',
+        code: 'CR_ACK_GATE_UNAVAILABLE',
+        detail: err && err.message,
+      });
+    }
   }
 
   const noteAckMatch = path.match(/^\/hub\/control-room\/notes\/([^/]+)\/ack$/);
@@ -1137,10 +1181,14 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
     try {
+      const body = parseBody(req) || {};
+      const allowedStationIds = await authorizedStationIdsForActor();
       const result = await opsUsability.acknowledgeNote({
         noteId: decodeURIComponent(noteAckMatch[1]),
         userEmail: actorEmail,
-        stationId: (parseBody(req) || {}).station_id || q.station_id || null,
+        expectedNoteVersion: body.note_version != null ? body.note_version : body.expected_note_version,
+        allowedStationIds,
+        stationId: body.station_id || null,
       });
       recordSecurityAudit('control_room.note_ack', {
         actor: actorEmail,
@@ -1150,7 +1198,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       });
       return json(res, result.duplicate ? 200 : 201, result);
     } catch (err) {
-      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_NOTE_ACK_FAILED' });
+      return json(res, err.status || 400, {
+        error: err.message,
+        code: err.code || 'CR_NOTE_ACK_FAILED',
+        current: err.current || undefined,
+      });
     }
   }
 
@@ -1198,14 +1250,24 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
     try {
-      const notes = await parity.listNotes({ stationId: q.station_id || null, openOnly: false });
-      const note = (notes || []).find((n) => n.id === decodeURIComponent(notePatch[1]));
+      const noteId = decodeURIComponent(notePatch[1]);
+      let note = null;
+      try {
+        const notes = await parity.listNotes({ stationId: q.station_id || null, openOnly: false });
+        note = (notes || []).find((n) => n.id === noteId) || null;
+      } catch {
+        note = null;
+      }
       if (!note) {
         const r = await require('../hub/db/postgres').pool.query(`SELECT * FROM cr_station_notes WHERE id=$1`, [
-          decodeURIComponent(notePatch[1]),
+          noteId,
         ]);
         if (!r.rows[0]) return json(res, 404, { error: 'Note not found' });
-        return json(res, 200, { note: r.rows[0] });
+        note = r.rows[0];
+      }
+      const allowedStationIds = await authorizedStationIdsForActor();
+      if (!opsUsability.noteInAudience(note, allowedStationIds)) {
+        return json(res, 403, { error: 'Note is outside authorized audience', code: 'NOTE_AUDIENCE_FORBIDDEN' });
       }
       return json(res, 200, { note });
     } catch (err) {
@@ -1261,11 +1323,17 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 400, { error: 'station_id, horizon, title required' });
     }
     try {
-      const item = await parity.createActItem({ ...body, created_by: actorEmail });
+      const actAssignees = Array.isArray(body.assignees)
+        ? body.assignees
+        : body.owner_email
+          ? [body.owner_email]
+          : [];
+      for (const email of actAssignees) await requireDirectoryEmployee(email);
+      const item = await parity.createActItem({ ...body, assignees: actAssignees, created_by: actorEmail });
       recordSecurityAudit('control_room.act_create', { actor: actorEmail, act_id: item.id, horizon: item.horizon });
       return json(res, 201, { item });
     } catch (err) {
-      return json(res, 400, { error: err.message });
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_ACT_FAILED' });
     }
   }
 
