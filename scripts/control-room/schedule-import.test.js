@@ -15,9 +15,27 @@ const {
   resolveRelationshipTarget,
 } = require('../../api/lib/control-room/schedule-import/parse');
 const { validateMatchedRows } = require('../../api/lib/control-room/schedule-import/validate');
-const { buildLocalRange, hoursBetween } = require('../../api/lib/control-room/schedule-import/match');
+const { buildLocalRange, hoursBetween, matchRecords } = require('../../api/lib/control-room/schedule-import/match');
 const { buildScheduleExportWorkbook } = require('../../api/lib/control-room/schedule-import/routes');
 const { setEmployeeDirectoryForTests } = require('../../api/lib/user-directory');
+
+function mockMatchPool({ stations = [], templates = null } = {}) {
+  return {
+    query: async (sql) => {
+      if (/cr_employee_aliases|cr_station_aliases/i.test(sql)) return { rows: [] };
+      if (/FROM cr_stations/i.test(sql)) return { rows: stations };
+      if (/cr_shift_templates/i.test(sql)) {
+        if (templates === null) {
+          const err = new Error('relation "cr_shift_templates" does not exist');
+          err.code = '42P01';
+          throw err;
+        }
+        return { rows: templates };
+      }
+      return { rows: [] };
+    },
+  };
+}
 
 async function packXlsx(parts) {
   const zip = new JSZip();
@@ -256,4 +274,103 @@ test('directory test override available for identity fixtures', async () => {
   const list = await listEmployees({ q: 'ada' });
   assert.equal(list[0].email, 'a@example.com');
   setEmployeeDirectoryForTests(null);
+});
+
+test('harness CSV row with start/end and no shift code is matched (not skipped)', async () => {
+  // Exact CSV shape from scripts/control-room/schedule-import-pg-harness.js
+  const stationKey = 'import-harness-test';
+  const stationId = '11111111-1111-4111-8111-111111111111';
+  setEmployeeDirectoryForTests(() => [
+    { id: 'e1', email: 'sched.import@example.test', name: 'Sched Import' },
+  ]);
+  try {
+    const csv =
+      `employee_email,station_key,work_date,shift_start,shift_end,assignment_category\n` +
+      `sched.import@example.test,${stationKey},2099-01-06,06:00,18:00,operator\n`;
+    const { records } = rowsToObjects(parseCsv(csv), 1);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].shift_code, undefined);
+
+    const { rows } = await matchRecords({
+      pool: mockMatchPool({
+        stations: [{ id: stationId, key: stationKey, name: 'Import Harness Station', active: true }],
+      }),
+      records,
+      mapping: {
+        employee_email: 'employee_email',
+        station: 'station_key',
+        work_date: 'work_date',
+        shift_start: 'shift_start',
+        shift_end: 'shift_end',
+        assignment_category: 'assignment_category',
+        default_station_id: stationId,
+      },
+      timezone: 'UTC',
+      defaultStationId: stationId,
+    });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].match_status, 'matched');
+    assert.notEqual(rows[0].validation_status, 'skipped');
+    assert.equal(rows[0].normalized.operator_email, 'sched.import@example.test');
+    assert.equal(rows[0].normalized.work_date, '2099-01-06');
+    assert.equal(rows[0].normalized.role_context, 'operator');
+    assert.match(rows[0].normalized.starts_at, /T06:00:00/);
+    assert.match(rows[0].normalized.ends_at, /T18:00:00/);
+  } finally {
+    setEmployeeDirectoryForTests(null);
+  }
+});
+
+test('OFF/PTO codes remain skipped; missing times yield MISSING_SHIFT_TIMES', async () => {
+  setEmployeeDirectoryForTests(() => [
+    { id: 'e1', email: 'sched.import@example.test', name: 'Sched Import' },
+  ]);
+  try {
+    const stationId = '22222222-2222-4222-8222-222222222222';
+    const pool = mockMatchPool({
+      stations: [{ id: stationId, key: 'plant-a', name: 'Plant A', active: true }],
+    });
+    const mapping = {
+      employee_email: 'employee_email',
+      station: 'station_key',
+      work_date: 'work_date',
+      shift_start: 'shift_start',
+      shift_end: 'shift_end',
+      shift_code: 'shift_code',
+      default_station_id: stationId,
+    };
+    const off = await matchRecords({
+      pool,
+      records: [
+        {
+          employee_email: 'sched.import@example.test',
+          station_key: 'plant-a',
+          work_date: '2099-01-07',
+          shift_code: 'Off',
+        },
+      ],
+      mapping,
+      timezone: 'UTC',
+      defaultStationId: stationId,
+    });
+    assert.equal(off.rows[0].match_status, 'skipped');
+
+    const missing = await matchRecords({
+      pool,
+      records: [
+        {
+          employee_email: 'sched.import@example.test',
+          station_key: 'plant-a',
+          work_date: '2099-01-07',
+        },
+      ],
+      mapping,
+      timezone: 'UTC',
+      defaultStationId: stationId,
+    });
+    assert.notEqual(missing.rows[0].match_status, 'skipped');
+    assert.ok(missing.rows[0].errors.some((e) => e.code === 'MISSING_SHIFT_TIMES'));
+  } finally {
+    setEmployeeDirectoryForTests(null);
+  }
 });

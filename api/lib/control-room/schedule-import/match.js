@@ -94,8 +94,11 @@ async function matchRecords({ pool, records, mapping, timezone = 'America/Chicag
   const templateByKey = new Map(
     templates.map((t) => [String(t.key).toLowerCase(), t]).concat(templates.map((t) => [String(t.name).toLowerCase(), t]))
   );
-  // OFF / PTO are non-assignment codes
-  const skipCodes = new Set(['off', 'pto', 'n/a', 'na', '-', 'x', '']);
+  // OFF / PTO (and similar) are non-assignment codes.
+  // Do NOT treat empty string as a skip code: row-based records often have
+  // explicit shift_start/shift_end with no shift code (see schedule-import harness CSV).
+  // Empty matrix cells are already omitted in parseMatrixRecords (!code → continue).
+  const skipCodes = new Set(['off', 'pto', 'n/a', 'na', '-', 'x']);
 
   let directory = [];
   try {
@@ -139,10 +142,12 @@ async function matchRecords({ pool, records, mapping, timezone = 'America/Chicag
 
     const shiftCodeRaw = resolveField(raw, mapping, ['shift_code', 'code', 'shift', 'assignment']) || raw.shift_code || '';
     const shiftCode = String(shiftCodeRaw).trim();
-    if (skipCodes.has(shiftCode.toLowerCase())) {
+    // Only skip explicit non-assignment codes (Off/PTO/…). Blank code is allowed when
+    // explicit start/end times are present; otherwise MISSING_SHIFT_TIMES is reported below.
+    if (shiftCode && skipCodes.has(shiftCode.toLowerCase())) {
       row.match_status = 'skipped';
       row.validation_status = 'skipped';
-      row.warnings.push('Non-assignment code (Off/PTO/blank)');
+      row.warnings.push('Non-assignment code (Off/PTO)');
       out.push(row);
       continue;
     }
