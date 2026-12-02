@@ -53,6 +53,13 @@ const DEFAULT_LOG_CATEGORIES = [
   { key: 'process', label: 'Process', active: true },
   { key: 'communication', label: 'Communication', active: true },
   { key: 'other', label: 'Other', active: true },
+  { key: 'ops-preventable', label: 'Ops Preventable', active: true },
+  { key: 'hq-preventable', label: 'HQ-Preventable', active: true },
+  { key: 'non-prev-sd', label: 'Non-Prev SD', active: true },
+  { key: 'field-note', label: 'Field Note', active: true },
+  { key: 'customer-note', label: 'Customer Note', active: true },
+  { key: 'work-order', label: 'Work Order', active: true },
+  { key: 'shift-change', label: 'Shift Change', active: true },
 ];
 
 function isUuid(value) {
@@ -123,7 +130,11 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     if (importHandled) return true;
   } catch (err) {
     if (path.includes('schedule-import') || path.includes('schedule-export') || path.includes('schedule-hours') || path.includes('shift-templates')) {
-      return json(res, err.status || 500, { error: err.message, code: err.code || 'SCHEDULE_IMPORT_ERROR' });
+      return json(res, err.status || 500, {
+        error: err.message,
+        code: err.code || 'SCHEDULE_IMPORT_ERROR',
+        ...(err.details ? { details: err.details } : {}),
+      });
     }
   }
 
@@ -154,6 +165,38 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (!canViewControlRoom(permissions) && method === 'GET') {
     if (!requireActor()) return true;
     return json(res, 403, authErrors.wosForbiddenBody());
+  }
+
+  // P0: server-side mandatory note acknowledgement gate (exempt list only).
+  const opsUsability = require('./ops-usability');
+  if (actorEmail && canViewControlRoom(permissions) && !opsUsability.isAckGateExemptPath(path, method)) {
+    try {
+      const outstanding = await opsUsability.listOutstandingMandatoryNotes({
+        userEmail: actorEmail,
+        stationId: q.station_id || null,
+      });
+      if (outstanding.length) {
+        return json(res, 423, {
+          error: 'Mandatory note acknowledgement required',
+          code: 'CR_MANDATORY_ACK_REQUIRED',
+          outstanding_count: outstanding.length,
+          notes: outstanding.map((n) => ({
+            id: n.id,
+            title: n.title,
+            body_text: n.body_text,
+            note_kind: n.note_kind,
+            urgency: n.urgency,
+            station_id: n.station_id,
+            audience_scope: n.audience_scope,
+            note_version: n.note_version,
+            created_by: n.created_by,
+            created_at: n.created_at,
+          })),
+        });
+      }
+    } catch {
+      // Schema may not include 033 yet — do not block Control Room.
+    }
   }
 
   // GET /hub/control-room/meta
@@ -366,7 +409,7 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/logs' && method === 'GET') {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
-    const logs = await store.listLogs({
+    const page = await store.listLogs({
       shift_id: q.shift_id,
       station_id: q.station_id,
       unit_id: q.unit_id,
@@ -375,8 +418,16 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       customer: q.customer,
       location: q.location,
       ack: q.ack,
+      maintainx_asset_id: q.maintainx_asset_id || q.equipment_id,
+      created_by: q.created_by || q.submitted_by,
+      from: q.from || q.event_from,
+      to: q.to || q.event_to,
+      sort: q.sort,
+      limit: q.limit,
+      offset: q.offset,
     });
-    return json(res, 200, { logs });
+    if (Array.isArray(page)) return json(res, 200, { logs: page, total: page.length });
+    return json(res, 200, page);
   }
 
   if (path === '/hub/control-room/logs/batch' && method === 'POST') {
@@ -538,8 +589,33 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         message: 'Working Board items require an explicit station. Viewing Control Room never creates stations or shifts.',
       });
     }
-    const item = await store.createBoard({ ...body, station_id: stationId, created_by: actorEmail });
-    recordSecurityAudit('control_room.board_create', { actor: actorEmail, board_id: item.id });
+    const assignees = Array.isArray(body.assignees)
+      ? body.assignees
+      : body.owner_email
+        ? [body.owner_email]
+        : [];
+    for (const email of assignees) {
+      try {
+        await requireDirectoryEmployee(email);
+      } catch (err) {
+        return json(res, err.status || 400, { error: err.message, code: err.code || 'INVALID_ASSIGNEE' });
+      }
+    }
+    const item = await store.createBoard({
+      ...body,
+      station_id: stationId,
+      owner_email: assignees[0] || body.owner_email || null,
+      created_by: actorEmail,
+    });
+    try {
+      if (assignees.length) {
+        await opsUsability.setBoardAssignees(item.id, assignees, actorEmail);
+        item.assignees = await opsUsability.listBoardAssignees(item.id);
+      }
+    } catch {
+      /* 033 may be unapplied */
+    }
+    recordSecurityAudit('control_room.board_create', { actor: actorEmail, board_id: item.id, assignees });
     return json(res, 201, { item });
   }
 
@@ -614,8 +690,129 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   if (path === '/hub/control-room/handovers' && method === 'GET') {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    try {
+      if (q.latest === 'true' && q.station_id) {
+        const summary = await opsUsability.latestHandoverSummaries(q.station_id);
+        const draft = await opsUsability.getActiveDraft(q.station_id, actorEmail);
+        return json(res, 200, { ...summary, draft });
+      }
+      if (q.submitted_only === 'true' || q.from || q.to || q.shift_label) {
+        const handovers = await opsUsability.listSubmittedHandovers({
+          stationId: q.station_id,
+          shiftLabel: q.shift_label || null,
+          from: q.from || null,
+          to: q.to || null,
+          departing: q.departing || null,
+          incoming: q.incoming || null,
+          submittedBy: q.submitted_by || null,
+          ack: q.ack || null,
+          limit: q.limit,
+          offset: q.offset,
+        });
+        return json(res, 200, { handovers });
+      }
+    } catch {
+      /* fall through to legacy list when 033 absent */
+    }
     const handovers = await store.listHandovers(q.station_id);
-    return json(res, 200, { handovers });
+    const submitted = (handovers || []).filter((h) => !h.status || h.status === 'submitted');
+    return json(res, 200, { handovers: submitted.length ? submitted : handovers });
+  }
+
+  if (path === '/hub/control-room/handovers/draft' && method === 'GET') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
+    if (!q.station_id || !isUuid(q.station_id)) return json(res, 400, { error: 'station_id required' });
+    try {
+      const draft = await opsUsability.getActiveDraft(q.station_id, actorEmail);
+      return json(res, 200, { draft });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_DRAFT_UNAVAILABLE' });
+    }
+  }
+
+  if (path === '/hub/control-room/handovers/draft' && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
+    const body = parseBody(req) || {};
+    if (!body.station_id || !isUuid(body.station_id)) return json(res, 400, { error: 'station_id required' });
+    try {
+      const draft = await opsUsability.getOrCreateHandoverDraft({
+        stationId: body.station_id,
+        ownerEmail: actorEmail,
+        outgoingShiftId: body.outgoing_shift_id || null,
+        shiftLabel: body.shift_label || null,
+        departingOperatorEmail: body.departing_operator_email || null,
+        incomingOperatorEmail: body.incoming_operator_email || null,
+      });
+      return json(res, 200, { draft });
+    } catch (err) {
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_DRAFT_FAILED' });
+    }
+  }
+
+  const draftSave = path.match(/^\/hub\/control-room\/handovers\/draft\/([^/]+)$/);
+  if (draftSave && method === 'PUT') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
+    const body = parseBody(req) || {};
+    const parity = require('./parity');
+    const sections = parity.consolidateOosSections(body.sections || {});
+    try {
+      const draft = await opsUsability.saveHandoverDraft({
+        draftId: decodeURIComponent(draftSave[1]),
+        ownerEmail: actorEmail,
+        expectedRevision: body.draft_revision != null ? body.draft_revision : body.expected_revision,
+        patch: {
+          outgoing_note: body.outgoing_note,
+          departing_operator_email: body.departing_operator_email,
+          incoming_operator_email: body.incoming_operator_email,
+          shift_label: body.shift_label,
+          outgoing_shift_id: body.outgoing_shift_id,
+          payload: body.payload || null,
+        },
+        sections,
+        workOrders: Array.isArray(body.work_orders) ? body.work_orders : null,
+        unitConditions: Array.isArray(body.unit_conditions) ? body.unit_conditions : null,
+      });
+      return json(res, 200, { draft, saved_at: draft.draft_updated_at });
+    } catch (err) {
+      return json(res, err.status || 400, {
+        error: err.message,
+        code: err.code || 'CR_DRAFT_SAVE_FAILED',
+        current: err.current || undefined,
+      });
+    }
+  }
+
+  if (draftSave && method === 'DELETE') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
+    const ok = await opsUsability.discardHandoverDraft({
+      draftId: decodeURIComponent(draftSave[1]),
+      ownerEmail: actorEmail,
+    });
+    if (!ok) return json(res, 404, { error: 'Draft not found' });
+    return json(res, 200, { discarded: true });
+  }
+
+  const draftSubmit = path.match(/^\/hub\/control-room\/handovers\/draft\/([^/]+)\/submit$/);
+  if (draftSubmit && method === 'POST') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.handover)) return true;
+    const body = parseBody(req) || {};
+    try {
+      const handover = await opsUsability.submitHandoverDraft({
+        draftId: decodeURIComponent(draftSubmit[1]),
+        ownerEmail: actorEmail,
+        expectedRevision: body.draft_revision != null ? body.draft_revision : body.expected_revision,
+        completeOutgoingShift: !!body.complete_outgoing_shift,
+      });
+      recordSecurityAudit('control_room.handover_submit', {
+        actor: actorEmail,
+        handover_id: handover.id,
+        outgoing_shift_id: handover.outgoing_shift_id,
+        from_draft: true,
+      });
+      return json(res, 200, { handover });
+    } catch (err) {
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_DRAFT_SUBMIT_FAILED' });
+    }
   }
 
   if (path === '/hub/control-room/handovers' && method === 'POST') {
@@ -633,6 +830,8 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         readiness: cur.readiness,
       });
     }
+    const parityMod = require('./parity');
+    const sections = parityMod.consolidateOosSections(body.sections || {});
     let handover;
     try {
       handover = await store.createHandover({
@@ -644,7 +843,7 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
         departing_operator_email: body.departing_operator_email || null,
         incoming_operator_email: body.incoming_operator_email || null,
         shift_label: body.shift_label || null,
-        sections: body.sections || null,
+        sections,
         work_orders: Array.isArray(body.work_orders) ? body.work_orders : null,
         unit_conditions: Array.isArray(body.unit_conditions) ? body.unit_conditions : null,
       });
@@ -923,6 +1122,38 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
     }
   }
 
+  if (path === '/hub/control-room/notes/mandatory' && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    const notes = await opsUsability.listOutstandingMandatoryNotes({
+      userEmail: actorEmail,
+      stationId: q.station_id || null,
+    });
+    return json(res, 200, { notes, count: notes.length });
+  }
+
+  const noteAckMatch = path.match(/^\/hub\/control-room\/notes\/([^/]+)\/ack$/);
+  if (noteAckMatch && method === 'POST') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    try {
+      const result = await opsUsability.acknowledgeNote({
+        noteId: decodeURIComponent(noteAckMatch[1]),
+        userEmail: actorEmail,
+        stationId: (parseBody(req) || {}).station_id || q.station_id || null,
+      });
+      recordSecurityAudit('control_room.note_ack', {
+        actor: actorEmail,
+        note_id: result.note.id,
+        note_version: result.note.note_version,
+        duplicate: result.duplicate,
+      });
+      return json(res, result.duplicate ? 200 : 201, result);
+    } catch (err) {
+      return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_NOTE_ACK_FAILED' });
+    }
+  }
+
   if (path === '/hub/control-room/notes' && method === 'GET') {
     if (!requireActor()) return true;
     if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
@@ -946,8 +1177,16 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 400, { error: 'station_id, note_kind, title required' });
     }
     try {
+      if (Array.isArray(body.assignees)) {
+        for (const email of body.assignees) await requireDirectoryEmployee(email);
+      }
       const note = await parity.createNote({ ...body, created_by: actorEmail });
-      recordSecurityAudit('control_room.note_create', { actor: actorEmail, note_id: note.id, note_kind: note.note_kind });
+      recordSecurityAudit('control_room.note_create', {
+        actor: actorEmail,
+        note_id: note.id,
+        note_kind: note.note_kind,
+        requires_ack: !!note.requires_ack,
+      });
       return json(res, 201, { note });
     } catch (err) {
       return json(res, err.status || 400, { error: err.message, code: err.code || 'CR_NOTE_FAILED' });
@@ -955,6 +1194,24 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
   }
 
   const notePatch = path.match(/^\/hub\/control-room\/notes\/([^/]+)$/);
+  if (notePatch && method === 'GET') {
+    if (!requireActor()) return true;
+    if (!canViewControlRoom(permissions)) return json(res, 403, authErrors.wosForbiddenBody());
+    try {
+      const notes = await parity.listNotes({ stationId: q.station_id || null, openOnly: false });
+      const note = (notes || []).find((n) => n.id === decodeURIComponent(notePatch[1]));
+      if (!note) {
+        const r = await require('../hub/db/postgres').pool.query(`SELECT * FROM cr_station_notes WHERE id=$1`, [
+          decodeURIComponent(notePatch[1]),
+        ]);
+        if (!r.rows[0]) return json(res, 404, { error: 'Note not found' });
+        return json(res, 200, { note: r.rows[0] });
+      }
+      return json(res, 200, { note });
+    } catch (err) {
+      return json(res, 404, { error: err.message });
+    }
+  }
   if (notePatch && method === 'PATCH') {
     if (!requirePerm(CONTROL_ROOM_PERMS.boardManage)) return true;
     const body = parseBody(req) || {};
@@ -964,6 +1221,20 @@ async function handleControlRoomRoutes(rawPath, req, res, ctx) {
       return json(res, 200, { note });
     } catch (err) {
       return json(res, 400, { error: err.message });
+    }
+  }
+
+  if (path === '/hub/control-room/reports/note-acknowledgements' && method === 'GET') {
+    if (!requirePerm(CONTROL_ROOM_PERMS.supervisor)) return true;
+    try {
+      const report = await opsUsability.noteAckReport({
+        noteId: q.note_id || null,
+        stationId: q.station_id || null,
+        limit: q.limit,
+      });
+      return json(res, 200, { report });
+    } catch (err) {
+      return json(res, 503, { error: err.message, code: 'CR_NOTE_ACK_REPORT_UNAVAILABLE' });
     }
   }
 

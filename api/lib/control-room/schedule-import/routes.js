@@ -443,4 +443,5 @@ module.exports = {
   handleScheduleImportRoutes,
   canImport,
   canPublishImport,
+  buildScheduleExportWorkbook,
 };

@@ -1,11 +1,11 @@
 # Control Room Feature Parity Matrix — `shift-log (2).html` Reference
 
 **Branch:** `integration/wos-maintainx-operational-intelligence`  
-**Date:** 2026-12-01 (updated during canonical audit reconciliation)  
-**Reference:** [`docs/control-room/shift-log (2).html`](./shift-log%20(2).html) (functional specification; prototype identity / localStorage / demo data are **not** ported)  
-**Note:** All 39 capabilities below remain mandatory. Structured handover work-order and unit-condition rows (#15/#21) retained. Attachment history / authorized clean downloads remain Partial where noted.
+**Date:** 2026-12-02 (Operations meeting usability release)  
+**Reference:** [`docs/control-room/shift-log (2).html`](./shift-log%20(2).html) (historical reference; Operations-approved changes below **supersede** conflicting reference interactions)  
+**Operations supersession (2026-12-02):** Quick Entry Grid removed; ACT merged into Notes & MOC; Mechanical/OOS + Buckets OOS consolidated to **OOS Equipment and Devices** for new handovers; historical values retained. Do not restore removed UI solely to satisfy the prior 39-capability chrome.
 
-**WOS targets:** PostgreSQL `cr_*` tables (migrations 015/021/023/026/027), MaintainX inventory mirror, provisioned employee emails, Hub SSO + Control Room RBAC.
+**WOS targets:** PostgreSQL `cr_*` tables (migrations 015/021/023/026/027/**033**), MaintainX inventory mirror, provisioned employee emails, Hub SSO + Control Room RBAC.
 
 ## Legend
 
@@ -22,7 +22,7 @@
 
 | # | Capability | Reference surface | Status | WOS implementation | Frontend | Backend | Database | Permissions | Acceptance tests |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Spreadsheet-style quick shift entry | `#qe-*` quick-entry row | Implemented | Batch grid + `POST /logs/batch` | `#crQuickEntry` | `parity.createLogsBatch` | `cr_shift_logs` (+027 ack/period) | `control_room_log` | Multi-row create; empty rows ignored |
+| 1 | Spreadsheet-style quick shift entry | `#qe-*` quick-entry row | **Removed (Ops-approved)** | Batch API retained for compatibility; employee UI removed | — | `POST /logs/batch` kept | historical rows preserved | `control_room_log` | UI absent; API optional |
 | 2 | Customer / location / unit / category / shift filters | Filter strips | Implemented | Filter form + query params | `#crLogFilters` | `GET /logs` | indexes / filter cols | `control_room_view` | Filters AND; station scoped |
 | 3 | Entries requiring acknowledgement | Ack? checkbox + unread | Implemented | `requires_ack` / follow_up + ack API | Quick entry Ack? + log ack btn | `POST /logs/:id/ack` | `cr_acknowledgements`, `requires_ack` | `control_room_acknowledge` | Append-only ack; outstanding report |
 | 4 | Pressing Points / pinned notes | Sidebar `#pp*` | Implemented | Notes kind + board pin | Notes tab + board pin | notes/board APIs | `cr_station_notes`, `cr_board_items.pinned` | board_manage / log | Pinned survive shift complete |
@@ -33,13 +33,13 @@
 | 9 | Structured station handovers | `#handoverOverlay` sections | Implemented | Section catalog + save | `#crHandoverSections` | handover + sections | `cr_handover_sections` | handover | Required keys stored |
 | 10 | Departing / incoming operators | `#hoDeparting` / `#hoIncoming` | Implemented | Email fields on handover | Handover form | handover create | departing/incoming cols | handover / schedule | Provisioned emails |
 | 11 | General notes | `#hoGeneralNotes` | Implemented | `outgoing_note` + section | Handover | handover | sections / note | handover | In printable view |
-| 12 | Long-term ACT | `#hoLongTerm` + ACT | Implemented | `cr_act_items` horizon=long | ACT tab | `/act-items` | `cr_act_items` | task_manage | Carry across shifts |
-| 13 | Short-term ACT + urgency | `#hoShortTerm` + urgent | Implemented | horizon=short + urgency | ACT tab | `/act-items` | urgency | task_manage | Urgency sorts first |
+| 12 | Long-term ACT | `#hoLongTerm` + ACT | Implemented | `cr_act_items` horizon=long | Notes & MOC (consolidated; ACT tab removed) | `/act-items` | `cr_act_items` | task_manage | Carry across shifts |
+| 13 | Short-term ACT + urgency | `#hoShortTerm` + urgent | Implemented | horizon=short + urgency | Notes & MOC | `/act-items` | urgency | task_manage | Urgency sorts first |
 | 14 | Active non-routine items | Auto-include preview | Implemented | Open board filter + handover section | Board + handover section | board list | board_kind | view | Open-only filter |
 | 15 | Work-order rows | `#hoWorkOrdersTable` | Implemented | Structured `cr_handover_work_orders` + UI table | `#crHoWoTable` | handover POST `work_orders` | mig 029 | handover | `handover-structured.test.js` PASS; live PG insert pending deploy |
-| 16 | Mechanical / OOS | `#hoMechanical` | Implemented | Section key | Handover textarea | sections | section_key | handover | Print round-trip |
+| 16 | Mechanical / OOS | `#hoMechanical` | **Superseded** | Historical `mechanical_oos` readable; new forms use consolidated field | — | legacy sections | historical rows | handover | Display under consolidated OOS when present |
 | 17 | Sub valves / bypasses | `#hoSubValves` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
-| 18 | Buckets OOS | `#hoBuckets` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
+| 18 | Buckets OOS | `#hoBuckets` | **Superseded** | Historical `buckets_oos` readable; new = **OOS Equipment and Devices** | `#oos_equipment_devices` | sections | section_key | handover | New writes consolidated |
 | 19 | Flash vessel | `#hoFlash` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
 | 20 | Safety / spills | `#hoSafety` | Implemented | Section key | Handover | sections | section_key | handover | Print round-trip |
 | 21 | Unit-specific conditions | `#hoUnitsTable` | Implemented | Structured `cr_handover_unit_conditions` (Fluffed/Oberlin/Bypasses) with unit + MX snapshots | `#crHoUnitTable` | handover POST `unit_conditions` | mig 029 | handover | Unit↔station validated; snapshots preserve labels; live PG pending |
@@ -64,8 +64,10 @@
 
 ## Reference interaction notes (inspected)
 
-- Main tabs: Shift Log, Working Board, Station Handovers, Operator Tasks, SOPs, Ops Calendar, Supervisor Dashboard; Pressing Points sidebar.
-- WOS maps Lessons/Known/MOC to Notes & MOC (persistent notes) while Non-routine/Pressing/WO stay on Working Board — same data capabilities, different tab chrome.
+- Main tabs (Ops 2026-12-02): Shift Log, Working Board, Notes & MOC (includes ACT), Station Handovers, Tasks, Ops Calendar, Supervisor Dashboard.
+- Shift Log is continuous station history with occurrence start/end, server submission identity/time, collapsible filters, and full-width history (no Quick Entry Grid).
+- Mandatory acknowledgement-required notes gate Control Room access server-side (`CR_MANDATORY_ACK_REQUIRED`).
+- Handover drafts autosave until explicit Submit; latest Day/Night submitted handovers are visible to authorized users.
 - SOPs and day/night schedule editing remain in Operations Hub modules that share the same authenticated Control Room data plane.
 - Prototype identity picker, theme demo, and localStorage stores are intentionally excluded.
 
@@ -83,10 +85,10 @@
 
 ## Remaining gaps
 
-1. Working Board uses category buttons + filtered lists rather than four simultaneous kanban columns.
-2. Live MaintainX WO status refresh on board cards is optional and mapping-dependent.
-3. Chemical Logistics embedded tab init remains outstanding (separate from Shift Log parity).
-4. Interface screenshots require a provisioned station + migrations on non-prod (see `SCREENSHOTS.md`).
+1. Live MaintainX WO status refresh on board cards is optional and mapping-dependent.
+2. Chemical Logistics embedded tab init remains outstanding (separate from Shift Log parity).
+3. Interface screenshots and disposable-PG concurrency proof require staging (see `SCREENSHOTS.md`).
+4. Schedule publication PostgreSQL harness prior failure ("No valid assignments to publish") remains an unrelated known blocker unless retested green.
 
 ## Non-goals
 

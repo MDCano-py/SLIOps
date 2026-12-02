@@ -318,8 +318,24 @@ function createPostgresStore() {
     if (input.unit_id) {
       await assertUnitBelongsToStation(input.unit_id, input.station_id);
     }
+    const ops = require('./ops-usability');
+    const hasExplicitEnd = input.event_ended_at != null || input.event_end != null;
+    const ongoing = input.ongoing === true;
+    const startedRaw = input.event_started_at || input.event_start || input.event_at || nowIso();
+    // Backward-compatible posts without an end → instantaneous event unless marked ongoing.
+    const endedRaw = hasExplicitEnd
+      ? input.event_ended_at || input.event_end
+      : ongoing
+        ? null
+        : startedRaw;
+    const window = ops.validateEventWindow({
+      event_started_at: startedRaw,
+      event_ended_at: endedRaw,
+      ongoing,
+    });
     return tx(async (c) => {
       const id = generateId();
+      const eventAt = window.startIso;
       const baseParams = [
         id,
         input.shift_id,
@@ -329,7 +345,7 @@ function createPostgresStore() {
         input.priority || 'Normal',
         input.summary,
         input.details || null,
-        input.event_at || nowIso(),
+        eventAt,
         !!input.follow_up,
         !!input.carryover,
         input.maintainx_asset_id || null,
@@ -348,8 +364,9 @@ function createPostgresStore() {
           `INSERT INTO cr_shift_logs (
             id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
             follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by,
-            customer_name, location_label, requires_ack, shift_period, start_time, end_time
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
+            customer_name, location_label, requires_ack, shift_period, start_time, end_time,
+            event_started_at, event_ended_at, ongoing
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *`,
           [
             ...baseParams,
             customerName,
@@ -358,11 +375,14 @@ function createPostgresStore() {
             shiftPeriod,
             input.start_time || null,
             input.end_time || null,
+            window.startIso,
+            window.endIso,
+            !!(ongoing || input.ongoing) && !window.endIso,
           ]
         );
       } catch (err) {
         // Older schemas may lack parity columns; degrade gracefully.
-        if (!String(err && err.code).includes('42703') && !/requires_ack|customer_name|shift_period|start_time/i.test(String(err && err.message))) {
+        if (!String(err && err.code).includes('42703') && !/requires_ack|customer_name|shift_period|start_time|event_started/i.test(String(err && err.message))) {
           throw err;
         }
         try {
@@ -370,9 +390,17 @@ function createPostgresStore() {
             `INSERT INTO cr_shift_logs (
               id, shift_id, station_id, unit_id, category, priority, summary, details, event_at,
               follow_up, carryover, maintainx_asset_id, maintainx_asset_label, maintainx_wo_id, maintainx_wo_label, created_by,
-              customer_name, location_label
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
-            [...baseParams, customerName, locationLabel]
+              customer_name, location_label, requires_ack, shift_period, start_time, end_time
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
+            [
+              ...baseParams,
+              customerName,
+              locationLabel,
+              requiresAck,
+              shiftPeriod,
+              input.start_time || null,
+              input.end_time || null,
+            ]
           );
         } catch (err2) {
           if (!String(err2 && err2.code).includes('42703') && !String(err2 && err2.message).includes('customer_name')) {
@@ -401,40 +429,109 @@ function createPostgresStore() {
     return tx(async (c) => {
       const cur = (await c.query('SELECT * FROM cr_shift_logs WHERE id=$1', [id])).rows[0];
       if (!cur) return null;
-      const r = await c.query(
-        `UPDATE cr_shift_logs SET
-          summary=COALESCE($2,summary), details=COALESCE($3,details), category=COALESCE($4,category),
-          priority=COALESCE($5,priority), follow_up=COALESCE($6,follow_up), carryover=COALESCE($7,carryover),
-          unit_id=COALESCE($8,unit_id), event_at=COALESCE($9,event_at),
-          maintainx_asset_id=COALESCE($10,maintainx_asset_id), maintainx_asset_label=COALESCE($11,maintainx_asset_label),
-          maintainx_wo_id=COALESCE($12,maintainx_wo_id), maintainx_wo_label=COALESCE($13,maintainx_wo_label),
-          updated_by=$14, updated_at=now()
-         WHERE id=$1 RETURNING *`,
-        [
-          id,
-          patch.summary ?? null,
-          patch.details ?? null,
-          patch.category ?? null,
-          patch.priority ?? null,
-          patch.follow_up != null ? !!patch.follow_up : null,
-          patch.carryover != null ? !!patch.carryover : null,
-          patch.unit_id ?? null,
-          patch.event_at ?? null,
-          patch.maintainx_asset_id ?? null,
-          patch.maintainx_asset_label ?? null,
-          patch.maintainx_wo_id ?? null,
-          patch.maintainx_wo_label ?? null,
-          actor,
-        ]
-      );
+      const ops = require('./ops-usability');
+      let eventStarted = patch.event_started_at || patch.event_start || patch.event_at || null;
+      let eventEnded = patch.event_ended_at != null ? patch.event_ended_at : patch.event_end;
+      if (eventStarted || eventEnded != null || patch.ongoing != null) {
+        const start = eventStarted || cur.event_started_at || cur.event_at;
+        const end =
+          eventEnded !== undefined
+            ? eventEnded || null
+            : cur.event_ended_at || null;
+        const ongoing = patch.ongoing != null ? !!patch.ongoing : !!cur.ongoing && !end;
+        const window = ops.validateEventWindow({
+          event_started_at: start,
+          event_ended_at: end,
+          ongoing,
+        });
+        eventStarted = window.startIso;
+        eventEnded = window.endIso;
+        patch._ongoing = ongoing && !window.endIso;
+      }
+      let r;
+      try {
+        r = await c.query(
+          `UPDATE cr_shift_logs SET
+            summary=COALESCE($2,summary), details=COALESCE($3,details), category=COALESCE($4,category),
+            priority=COALESCE($5,priority), follow_up=COALESCE($6,follow_up), carryover=COALESCE($7,carryover),
+            unit_id=COALESCE($8,unit_id), event_at=COALESCE($9,event_at),
+            maintainx_asset_id=COALESCE($10,maintainx_asset_id), maintainx_asset_label=COALESCE($11,maintainx_asset_label),
+            maintainx_wo_id=COALESCE($12,maintainx_wo_id), maintainx_wo_label=COALESCE($13,maintainx_wo_label),
+            event_started_at=COALESCE($15,event_started_at), event_ended_at=COALESCE($16,event_ended_at),
+            ongoing=COALESCE($17,ongoing), correction_reason=COALESCE($18,correction_reason),
+            customer_name=COALESCE($19,customer_name), location_label=COALESCE($20,location_label),
+            requires_ack=COALESCE($21,requires_ack),
+            updated_by=$14, updated_at=now()
+           WHERE id=$1 RETURNING *`,
+          [
+            id,
+            patch.summary ?? null,
+            patch.details ?? null,
+            patch.category ?? null,
+            patch.priority ?? null,
+            patch.follow_up != null ? !!patch.follow_up : null,
+            patch.carryover != null ? !!patch.carryover : null,
+            patch.unit_id ?? null,
+            eventStarted || patch.event_at || null,
+            patch.maintainx_asset_id ?? null,
+            patch.maintainx_asset_label ?? null,
+            patch.maintainx_wo_id ?? null,
+            patch.maintainx_wo_label ?? null,
+            actor,
+            eventStarted || null,
+            eventEnded !== undefined ? eventEnded : null,
+            patch._ongoing != null ? !!patch._ongoing : null,
+            patch.correction_reason ?? null,
+            patch.customer_name ?? null,
+            patch.location_label ?? null,
+            patch.requires_ack != null ? !!patch.requires_ack : null,
+          ]
+        );
+      } catch (err) {
+        if (!/event_started|correction_reason|requires_ack/i.test(String(err && err.message))) throw err;
+        r = await c.query(
+          `UPDATE cr_shift_logs SET
+            summary=COALESCE($2,summary), details=COALESCE($3,details), category=COALESCE($4,category),
+            priority=COALESCE($5,priority), follow_up=COALESCE($6,follow_up), carryover=COALESCE($7,carryover),
+            unit_id=COALESCE($8,unit_id), event_at=COALESCE($9,event_at),
+            maintainx_asset_id=COALESCE($10,maintainx_asset_id), maintainx_asset_label=COALESCE($11,maintainx_asset_label),
+            maintainx_wo_id=COALESCE($12,maintainx_wo_id), maintainx_wo_label=COALESCE($13,maintainx_wo_label),
+            updated_by=$14, updated_at=now()
+           WHERE id=$1 RETURNING *`,
+          [
+            id,
+            patch.summary ?? null,
+            patch.details ?? null,
+            patch.category ?? null,
+            patch.priority ?? null,
+            patch.follow_up != null ? !!patch.follow_up : null,
+            patch.carryover != null ? !!patch.carryover : null,
+            patch.unit_id ?? null,
+            eventStarted || patch.event_at || null,
+            patch.maintainx_asset_id ?? null,
+            patch.maintainx_asset_label ?? null,
+            patch.maintainx_wo_id ?? null,
+            patch.maintainx_wo_label ?? null,
+            actor,
+          ]
+        );
+      }
       const row = r.rows[0];
       const rev = (
         await c.query(`SELECT COALESCE(MAX(revision_no),0)+1 AS n FROM cr_shift_log_revisions WHERE log_id=$1`, [id])
       ).rows[0].n;
-      await c.query(
-        `INSERT INTO cr_shift_log_revisions (log_id, revision_no, snapshot, changed_by) VALUES ($1,$2,$3::jsonb,$4)`,
-        [id, rev, JSON.stringify(row), actor]
-      );
+      try {
+        await c.query(
+          `INSERT INTO cr_shift_log_revisions (log_id, revision_no, snapshot, changed_by, change_reason)
+           VALUES ($1,$2,$3::jsonb,$4,$5)`,
+          [id, rev, JSON.stringify({ previous: cur, next: row }), actor, patch.correction_reason || null]
+        );
+      } catch {
+        await c.query(
+          `INSERT INTO cr_shift_log_revisions (log_id, revision_no, snapshot, changed_by) VALUES ($1,$2,$3::jsonb,$4)`,
+          [id, rev, JSON.stringify(row), actor]
+        );
+      }
       return row;
     });
   }
@@ -451,6 +548,19 @@ function createPostgresStore() {
     if (filters.unit_id) add('unit_id=', filters.unit_id);
     if (filters.category) add('category=', filters.category);
     if (filters.priority) add('priority=', filters.priority);
+    if (filters.maintainx_asset_id) add('maintainx_asset_id=', String(filters.maintainx_asset_id));
+    if (filters.created_by) {
+      params.push(String(filters.created_by).toLowerCase());
+      clauses.push(`lower(created_by)=$${params.length}`);
+    }
+    if (filters.from || filters.event_from) {
+      params.push(filters.from || filters.event_from);
+      clauses.push(`COALESCE(event_started_at, event_at) >= $${params.length}::timestamptz`);
+    }
+    if (filters.to || filters.event_to) {
+      params.push(filters.to || filters.event_to);
+      clauses.push(`COALESCE(event_started_at, event_at) <= $${params.length}::timestamptz`);
+    }
     if (filters.customer) {
       params.push(`%${String(filters.customer).toLowerCase()}%`);
       clauses.push(`lower(COALESCE(customer_name,'')) LIKE $${params.length}`);
@@ -468,7 +578,23 @@ function createPostgresStore() {
       where += (where ? ' AND ' : 'WHERE ') +
         `EXISTS (SELECT 1 FROM cr_acknowledgements a WHERE a.target_type='shift_log' AND a.target_id=cr_shift_logs.id)`;
     }
-    const rows = (await pool.query(`SELECT * FROM cr_shift_logs ${where} ORDER BY event_at DESC LIMIT 500`, params)).rows;
+    const limit = Math.min(Math.max(Number(filters.limit) || 100, 1), 500);
+    const offset = Math.max(Number(filters.offset) || 0, 0);
+    params.push(limit);
+    params.push(offset);
+    const order =
+      filters.sort === 'chronological' || filters.sort === 'asc'
+        ? 'COALESCE(event_started_at, event_at) ASC, created_at ASC, id ASC'
+        : 'COALESCE(event_started_at, event_at) DESC, created_at DESC, id DESC';
+    const countParams = params.slice(0, -2);
+    const countSql = `SELECT COUNT(*)::int AS n FROM cr_shift_logs ${where}`;
+    const total = (await pool.query(countSql, countParams)).rows[0]?.n || 0;
+    const rows = (
+      await pool.query(
+        `SELECT * FROM cr_shift_logs ${where} ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params
+      )
+    ).rows;
     const ids = rows.map((r) => r.id);
     let acks = [];
     if (ids.length) {
@@ -477,10 +603,15 @@ function createPostgresStore() {
         [ids]
       )).rows;
     }
-    return rows.map((l) => ({
-      ...l,
-      acknowledgements: acks.filter((a) => a.target_id === l.id),
-    }));
+    return {
+      logs: rows.map((l) => ({
+        ...l,
+        acknowledgements: acks.filter((a) => a.target_id === l.id),
+      })),
+      total,
+      limit,
+      offset,
+    };
   }
 
   async function listLogRevisions(logId) {
@@ -927,7 +1058,8 @@ function createPostgresStore() {
       };
     }
     const sid = ctx.station.id;
-    const logs = await listLogs({ station_id: sid });
+    const logPage = await listLogs({ station_id: sid, limit: 200 });
+    const logs = Array.isArray(logPage) ? logPage : logPage.logs || [];
     const unackedImportant = logs.filter(
       (l) => (l.priority === 'Attention' || l.priority === 'Urgent') && !(l.acknowledgements || []).length
     );
@@ -961,8 +1093,9 @@ function createPostgresStore() {
   async function listHistory(filters = {}) {
     // Delegate filter assembly similar to memory store via SQL unions would be large;
     // compose from list helpers for consistency.
+    const logPage = await listLogs(filters);
     const memLike = {
-      logs: await listLogs(filters),
+      logs: Array.isArray(logPage) ? logPage : logPage.logs || [],
       board: await listBoard(filters),
       tasks: await listTasks(filters),
       handovers: await listHandovers(filters.station_id),

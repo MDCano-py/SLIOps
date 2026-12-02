@@ -219,6 +219,13 @@ function createMemoryStore() {
   }
 
   async function createLog(input) {
+    const started = input.event_started_at || input.event_start || input.event_at || nowIso();
+    const ended =
+      input.event_ended_at != null || input.event_end != null
+        ? input.event_ended_at || input.event_end
+        : input.ongoing
+          ? null
+          : started;
     const row = {
       id: uuid(),
       shift_id: input.shift_id,
@@ -228,9 +235,13 @@ function createMemoryStore() {
       priority: input.priority || 'Normal',
       summary: input.summary,
       details: input.details || null,
-      event_at: input.event_at || nowIso(),
+      event_at: started,
+      event_started_at: started,
+      event_ended_at: ended,
+      ongoing: !!input.ongoing && !ended,
       follow_up: !!input.follow_up,
       carryover: !!input.carryover,
+      requires_ack: !!(input.requires_ack || input.follow_up),
       maintainx_asset_id: input.maintainx_asset_id || null,
       maintainx_asset_label: input.maintainx_asset_label || null,
       maintainx_wo_id: input.maintainx_wo_id || null,
@@ -298,12 +309,16 @@ function createMemoryStore() {
     if (filters.ack === 'acked') {
       rows = rows.filter((l) => db.acks.some((a) => a.target_type === 'shift_log' && a.target_id === l.id));
     }
-    rows.sort((a, b) => new Date(b.event_at) - new Date(a.event_at));
-    return rows.map((l) => ({
+    rows.sort((a, b) => new Date(b.event_started_at || b.event_at) - new Date(a.event_started_at || a.event_at));
+    const limit = Math.min(Math.max(Number(filters.limit) || 100, 1), 500);
+    const offset = Math.max(Number(filters.offset) || 0, 0);
+    const total = rows.length;
+    const page = rows.slice(offset, offset + limit).map((l) => ({
       ...l,
       acknowledgements: db.acks.filter((a) => a.target_type === 'shift_log' && a.target_id === l.id),
       overdue: false,
     }));
+    return { logs: page, total, limit, offset };
   }
 
   async function listLogRevisions(logId) {
@@ -596,7 +611,8 @@ function createMemoryStore() {
       };
     }
     const sid = ctx.station.id;
-    const logs = await listLogs({ station_id: sid });
+    const logPage = await listLogs({ station_id: sid, limit: 200 });
+    const logs = logPage.logs || logPage;
     const unackedImportant = logs.filter(
       (l) => (l.priority === 'Attention' || l.priority === 'Urgent') && !(l.acknowledgements || []).length
     );
@@ -629,11 +645,12 @@ function createMemoryStore() {
 
   async function listHistory(filters = {}) {
     const items = [];
-    for (const l of await listLogs(filters)) {
+    const logPage = await listLogs(filters);
+    for (const l of logPage.logs || logPage) {
       items.push({
         record_type: 'shift_log',
         id: l.id,
-        at: l.event_at,
+        at: l.event_started_at || l.event_at,
         station_id: l.station_id,
         unit_id: l.unit_id,
         operator: l.created_by,

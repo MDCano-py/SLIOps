@@ -11,9 +11,9 @@ const { pool, tx, nowIso, generateId } = hubPg;
 const HANDOVER_SECTION_CATALOG = [
   { key: 'general_notes', label: 'General notes', sort: 10 },
   { key: 'departing_incoming', label: 'Departing / incoming operators', sort: 20 },
-  { key: 'mechanical_oos', label: 'Mechanical / OOS', sort: 30 },
+  // New handovers use consolidated OOS; historical mechanical_oos / buckets_oos remain readable.
+  { key: 'oos_equipment_devices', label: 'OOS Equipment and Devices', sort: 30 },
   { key: 'sub_valves_bypasses', label: 'Sub valves / bypasses', sort: 40 },
-  { key: 'buckets_oos', label: 'Buckets OOS', sort: 50 },
   { key: 'flash_vessel', label: 'Flash vessel', sort: 60 },
   { key: 'safety_spills', label: 'Safety / spills', sort: 70 },
   { key: 'important_information', label: 'Important information', sort: 90 },
@@ -23,10 +23,27 @@ const HANDOVER_SECTION_CATALOG = [
   { key: 'short_term_act', label: 'Short-term ACT', sort: 130 },
   { key: 'active_non_routine', label: 'Active non-routine items', sort: 140 },
 ];
+// Legacy section keys retained for historical handovers (not shown on new forms).
+const HANDOVER_LEGACY_SECTION_KEYS = [
+  { key: 'mechanical_oos', label: 'Mechanical / OOS', sort: 31 },
+  { key: 'buckets_oos', label: 'Buckets OOS', sort: 51 },
+];
 // work_orders + unit_conditions are structured row tables (migration 029), not free-text sections.
 
-function catalogSections() {
-  return HANDOVER_SECTION_CATALOG.slice();
+function catalogSections({ includeLegacy = false } = {}) {
+  if (!includeLegacy) return HANDOVER_SECTION_CATALOG.slice();
+  return HANDOVER_SECTION_CATALOG.concat(HANDOVER_LEGACY_SECTION_KEYS).sort((a, b) => a.sort - b.sort);
+}
+
+function consolidateOosSections(sections = {}) {
+  const out = { ...sections };
+  if (out.oos_equipment_devices == null || String(out.oos_equipment_devices).trim() === '') {
+    const parts = [];
+    if (out.mechanical_oos) parts.push(String(out.mechanical_oos).trim());
+    if (out.buckets_oos) parts.push(String(out.buckets_oos).trim());
+    if (parts.length) out.oos_equipment_devices = parts.join('\n\n');
+  }
+  return out;
 }
 
 async function listNotes({ stationId, noteKind = null, openOnly = true } = {}) {
@@ -46,52 +63,127 @@ async function listNotes({ stationId, noteKind = null, openOnly = true } = {}) {
 }
 
 async function createNote(input) {
-  const r = await pool.query(
-    `INSERT INTO cr_station_notes (
-       station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
-       maintainx_wo_id, maintainx_asset_id, created_by
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [
-      input.station_id,
-      input.unit_id || null,
-      input.note_kind,
-      input.title,
-      input.body_text || '',
-      input.urgency || 'Normal',
-      input.status || 'Open',
-      !!input.pinned,
-      input.maintainx_wo_id || null,
-      input.maintainx_asset_id || null,
-      input.created_by,
-    ]
-  );
-  return r.rows[0];
+  const requiresAck = !!input.requires_ack;
+  const audienceScope = input.audience_scope === 'control_room' ? 'control_room' : 'station';
+  let r;
+  try {
+    r = await pool.query(
+      `INSERT INTO cr_station_notes (
+         station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
+         maintainx_wo_id, maintainx_asset_id, created_by, requires_ack, note_version, audience_scope
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13) RETURNING *`,
+      [
+        input.station_id,
+        input.unit_id || null,
+        input.note_kind,
+        input.title,
+        input.body_text || '',
+        input.urgency || 'Normal',
+        input.status || 'Open',
+        !!input.pinned,
+        input.maintainx_wo_id || null,
+        input.maintainx_asset_id || null,
+        input.created_by,
+        requiresAck,
+        audienceScope,
+      ]
+    );
+  } catch (err) {
+    if (!/requires_ack|audience_scope|note_version/i.test(String(err && err.message))) throw err;
+    r = await pool.query(
+      `INSERT INTO cr_station_notes (
+         station_id, unit_id, note_kind, title, body_text, urgency, status, pinned,
+         maintainx_wo_id, maintainx_asset_id, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [
+        input.station_id,
+        input.unit_id || null,
+        input.note_kind,
+        input.title,
+        input.body_text || '',
+        input.urgency || 'Normal',
+        input.status || 'Open',
+        !!input.pinned,
+        input.maintainx_wo_id || null,
+        input.maintainx_asset_id || null,
+        input.created_by,
+      ]
+    );
+  }
+  const note = r.rows[0];
+  if (Array.isArray(input.assignees) && input.assignees.length) {
+    const ops = require('./ops-usability');
+    await ops.setNoteAssignees(note.id, input.assignees, input.created_by);
+    note.assignees = await ops.listNoteAssignees(note.id);
+  }
+  return note;
 }
 
 async function updateNote(id, patch, actorEmail) {
-  const r = await pool.query(
-    `UPDATE cr_station_notes SET
-       title = COALESCE($2, title),
-       body_text = COALESCE($3, body_text),
-       urgency = COALESCE($4, urgency),
-       status = COALESCE($5, status),
-       pinned = COALESCE($6, pinned),
-       updated_by = $7,
-       updated_at = now(),
-       closed_by = CASE WHEN $5 IN ('Closed','Archived') THEN $7 ELSE closed_by END,
-       closed_at = CASE WHEN $5 IN ('Closed','Archived') THEN now() ELSE closed_at END
-     WHERE id = $1 RETURNING *`,
-    [
-      id,
-      patch.title ?? null,
-      patch.body_text ?? null,
-      patch.urgency ?? null,
-      patch.status ?? null,
-      typeof patch.pinned === 'boolean' ? patch.pinned : null,
-      actorEmail,
-    ]
-  );
-  return r.rows[0] || null;
+  const material =
+    patch.title != null || patch.body_text != null || patch.requires_ack != null || patch.note_kind != null;
+  let r;
+  try {
+    r = await pool.query(
+      `UPDATE cr_station_notes SET
+         title = COALESCE($2, title),
+         body_text = COALESCE($3, body_text),
+         urgency = COALESCE($4, urgency),
+         status = COALESCE($5, status),
+         pinned = COALESCE($6, pinned),
+         requires_ack = COALESCE($8, requires_ack),
+         audience_scope = COALESCE($9, audience_scope),
+         note_version = CASE WHEN $10 THEN note_version + 1 ELSE note_version END,
+         updated_by = $7,
+         updated_at = now(),
+         closed_by = CASE WHEN $5 IN ('Closed','Archived') THEN $7 ELSE closed_by END,
+         closed_at = CASE WHEN $5 IN ('Closed','Archived') THEN now() ELSE closed_at END
+       WHERE id = $1 RETURNING *`,
+      [
+        id,
+        patch.title ?? null,
+        patch.body_text ?? null,
+        patch.urgency ?? null,
+        patch.status ?? null,
+        typeof patch.pinned === 'boolean' ? patch.pinned : null,
+        actorEmail,
+        typeof patch.requires_ack === 'boolean' ? patch.requires_ack : null,
+        patch.audience_scope === 'control_room' || patch.audience_scope === 'station' ? patch.audience_scope : null,
+        !!material,
+      ]
+    );
+  } catch (err) {
+    if (!/requires_ack|note_version|audience_scope/i.test(String(err && err.message))) throw err;
+    r = await pool.query(
+      `UPDATE cr_station_notes SET
+         title = COALESCE($2, title),
+         body_text = COALESCE($3, body_text),
+         urgency = COALESCE($4, urgency),
+         status = COALESCE($5, status),
+         pinned = COALESCE($6, pinned),
+         updated_by = $7,
+         updated_at = now(),
+         closed_by = CASE WHEN $5 IN ('Closed','Archived') THEN $7 ELSE closed_by END,
+         closed_at = CASE WHEN $5 IN ('Closed','Archived') THEN now() ELSE closed_at END
+       WHERE id = $1 RETURNING *`,
+      [
+        id,
+        patch.title ?? null,
+        patch.body_text ?? null,
+        patch.urgency ?? null,
+        patch.status ?? null,
+        typeof patch.pinned === 'boolean' ? patch.pinned : null,
+        actorEmail,
+      ]
+    );
+  }
+  const note = r.rows[0] || null;
+  if (note && Array.isArray(patch.assignees)) {
+    const ops = require('./ops-usability');
+    await ops.setNoteAssignees(note.id, patch.assignees, actorEmail);
+    note.assignees = await ops.listNoteAssignees(note.id);
+  }
+  return note;
 }
 
 async function listActItems({ stationId, horizon = null, openOnly = true } = {}) {
@@ -112,6 +204,8 @@ async function listActItems({ stationId, horizon = null, openOnly = true } = {})
 }
 
 async function createActItem(input) {
+  const assignees = Array.isArray(input.assignees) ? input.assignees : input.owner_email ? [input.owner_email] : [];
+  const primary = assignees[0] || input.owner_email || null;
   const r = await pool.query(
     `INSERT INTO cr_act_items (
        station_id, unit_id, horizon, title, details, urgency, status, owner_email, due_at,
@@ -125,14 +219,20 @@ async function createActItem(input) {
       input.details || null,
       input.urgency || 'Normal',
       input.status || 'Open',
-      input.owner_email || null,
+      primary,
       input.due_at || null,
       input.linked_board_id || null,
       input.linked_task_id || null,
       input.created_by,
     ]
   );
-  return r.rows[0];
+  const item = r.rows[0];
+  if (assignees.length) {
+    const ops = require('./ops-usability');
+    await ops.setActAssignees(item.id, assignees, input.created_by);
+    item.assignees = await ops.listActAssignees(item.id);
+  }
+  return item;
 }
 
 async function updateActItem(id, patch, actorEmail) {
@@ -501,9 +601,11 @@ async function shiftLogPrintPayload({ stationId, shiftId = null, from = null, to
     where.push(`event_at <= $${params.length}::timestamptz`);
   }
   const logs = await pool.query(
-    `SELECT id, event_at, category, priority, summary, details, customer_name, location_label,
-            unit_id, created_by, maintainx_asset_label, maintainx_wo_label, follow_up, carryover
-     FROM cr_shift_logs WHERE ${where.join(' AND ')} ORDER BY event_at ASC`,
+    `SELECT id, event_at, event_started_at, event_ended_at, ongoing, category, priority, summary, details,
+            customer_name, location_label, unit_id, created_by, created_at, updated_by, updated_at,
+            maintainx_asset_label, maintainx_wo_label, follow_up, carryover, requires_ack
+     FROM cr_shift_logs WHERE ${where.join(' AND ')}
+     ORDER BY COALESCE(event_started_at, event_at) ASC, created_at ASC`,
     params
   );
   const station = await pool.query(`SELECT id, key, name FROM cr_stations WHERE id=$1`, [stationId]);
@@ -526,7 +628,9 @@ async function createLogsBatch(rows, { createLog }) {
 
 module.exports = {
   HANDOVER_SECTION_CATALOG,
+  HANDOVER_LEGACY_SECTION_KEYS,
   catalogSections,
+  consolidateOosSections,
   listNotes,
   createNote,
   updateNote,
