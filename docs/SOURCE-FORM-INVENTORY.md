@@ -1,0 +1,127 @@
+# Original safety and transport form review inventory
+
+Source: December 2 `sliopsCurrent12-2.zip`, `sliops_master/index.html`. The labels below are recovered from the original static HTML; dynamic line items, hazard libraries, conditional checks and generated document layout are not fully captured here. This is not an approved operational form or a replacement for HSE and transport acceptance. No legacy HTML or JavaScript is installed.
+
+## Bill of Lading
+- Employee / Driver Name
+- Date of Shipment
+- Truck Number
+- Trailer Number
+- BOL Number (auto-generated)
+- Emergency Response — Chemtrec (pre-filled)
+- Company
+- US DOT Hazmat Reg No.
+- Address
+- Quick-Fill Common Location
+- Name / Company
+- Street Address (leave blank if not applicable)
+- City
+- State
+- Zip Code
+
+## JSA Lite
+- Employee Name *
+- Date
+- Customer / Facility *
+- Quick Start — optional
+- Activities *
+- Brief Description of Work
+- Brief Description of Hazards
+- Job Steps Table
+- JSA Issuer (Signature)
+- Employee Signatures
+- Export JSA to MaintainX work order Generates a PDF and attaches it to the specified work order in MaintainX.
+- Work Order Number *
+
+## JSA Full / Safe Work Permit
+- Person in Charge of Crew *
+- Role *
+- Streamline
+- Contractor
+- Company
+- Date *
+- Time Permit Issued *
+- Time Permit Expires *
+- Work Location Type *
+- Streamline Facility
+- Customer Facility
+- Customer *
+- Specific Location *
+- Job Description *
+- Supervisor Name *
+- Supervisor Phone *
+- Nearest Intersection & County
+- Emergency Services Contact
+- GPS Coordinates
+- Not Applicable
+- Person Conducting Hot Work
+- Name of Fire Watch
+- HW Complete Time
+- FW Complete Time
+- Approval Initials
+- Type of Work (check all that apply)
+- Hot Work
+- Confined Space Entry
+- Excavation Entry
+- Other
+- Monitoring Frequency
+- Continuous
+- Every…
+- Atmosphere Tester (Print Name & Company)
+- Monitor Serial #
+- Calibration Date
+- Dig Test #
+- Date Called
+- Time Called
+- Date Expires
+- Equipment Operator & Company
+- Equipment Spotter & Company
+- Depth (ft)
+- Width (ft)
+- Length (ft)
+- Soil Type / Slope Ratio (H:V)
+- Stable Rock
+- A (¾:1)
+- B (1:1)
+- C (1½:1)
+- Soil Type Determination Method
+- None
+- Visual & Thumb Compression
+- Penetrometer
+- Protective System
+- Sloping
+- Benching
+- Shoring
+- Trench Box / Shield
+- N/A
+- Approved by P.E. — Name
+- Competent Person (to inspect daily)
+- Entry Path
+- Reclassification
+- Permit Required (PRCSE)
+- Confined Space Specific ID / Name
+- Purpose of Entry
+- Re-Classification Approval — Print Name & Title
+- Rescue Services Supervisor & Company
+- Rescue Equipment / Plan attached (separate sheet)
+- Entry Supervisor (Print Name)
+- Attendant
+- Attendant Company
+- Equipment / System to Be Locked Out
+- Reason for Lockout
+- Original Permit # (if continuing)
+- Lockout Type
+- Simple / Personal
+- Group / Full
+- Lockbox #
+- Lockbox Location
+- Equipment Restored Date
+- Equipment Restored Time
+- Applicable Permit Sections Reviewed / Initialed
+- Permit Approved For Work To Begin
+- Print Name
+- Date
+- Signature
+
+## Release gate
+Preserve original hazard/control libraries, conditional sections, material and container line items, signature responsibilities and verified PDF layouts. Implement using versioned form schemas and identity-bound signing. Confirm HSE-approved revisions and transport requirements before enabling these workflows. No generic substitute is enabled.

@@ -1,0 +1,10 @@
+PASS  Workflow builder: build, publish, start with typed field, role decision
+PASS  Mandatory notice: explicit audience, all-operators requires confirmation
+PASS  Workflow builder: designated individual for a role step
+PASS  Interrupted autosave: response lost after commit, retried without duplicate
+PASS  Handover prefill from site records + historized amendment
+PASS  Shift lifecycle: complete an elapsed shift
+PASS  PDF preview and click-to-place signature field
+PASS  Excel (.xlsx) schedule import preview and publish
+Page errors / CSP: none
+exit=0

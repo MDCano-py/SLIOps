@@ -1,0 +1,19 @@
+[Unit]
+Description=SLIOps clean operational application (isolated staging)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=sliops
+Group=sliops
+WorkingDirectory=/opt/sliops-v2-staging/current
+EnvironmentFile=/etc/sliops-v2-staging.env
+ExecStart=/opt/sliops-v2-staging/current/.venv/bin/uvicorn app.main:production --factory --host 127.0.0.1 --port 3012 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+[Install]
+WantedBy=multi-user.target

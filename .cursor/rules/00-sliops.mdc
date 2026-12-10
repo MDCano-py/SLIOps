@@ -1,0 +1,5 @@
+---
+description: SLIOps mandatory implementation and isolation instructions
+alwaysApply: true
+---
+Read and obey AGENTS.md and START-HERE.md. Use docs/handoff/PRODUCT-REQUIREMENTS.md, ACCEPTANCE-CRITERIA.md, IMPLEMENTATION-STATUS.md, DECISION-REGISTER.md, ARCHITECTURE.md, INTEGRATION-CONTRACTS.md, LEGACY-REFERENCE-PROTOCOL.md, DEPLOYMENT-BOUNDARY.md and RELEASE-GATE.md as the authoritative handoff. Finish the existing application in this workspace. Never merge or index the legacy workspace, access production, copy secrets/data, invent approvals, remove requirements or claim unsupported completion. Logistics and speculative AI expansion remain deferred. Preserve revision-specific operator, SOP and handover acknowledgements. Commit tested code rather than create competing archives.

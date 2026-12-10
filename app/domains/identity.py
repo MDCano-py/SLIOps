@@ -1,0 +1,247 @@
+"""Identity, preferences, directory, enrollment, locations and the Audit Explorer."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from app.catalog import CATEGORIES, FORMS, HANDOVER, NOTES, PENDING_FORMS, ROLES
+from app.core.authorization import directory_entry, is_admin, is_high_admin
+from app.core.db import encode, uid
+from app.core.notifications import notify
+from app.core.records import audit, unpack
+from app.core.validation import need, text
+from app.domains.safety_forms import published_catalog
+from app.maintainx import inventory as mx_inventory
+from app.vendor_fields import FIELDS as VENDOR_FIELDS
+
+
+class LocationInput(BaseModel):
+    name: str
+    external_ids: dict = Field(default_factory=dict)
+
+
+def register(api, ctx):
+    db, config = ctx.db, ctx.config
+
+    @api.get("/health")
+    def health():
+        with db.tx() as q:
+            q.one("SELECT COUNT(*) AS n FROM users")
+        return {"status": "ok", "logistics": "independent"}
+
+    @api.get("/auth/login")
+    def login():
+        return ctx.identity.login()
+
+    @api.get("/auth/callback")
+    def callback(req: Request, code: str, state: str):
+        return ctx.identity.callback(req, code, state)
+
+    @api.post("/api/logout")
+    def logout(req: Request):
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            audit(q, u["email"], "auth.logout", u["email"])
+        res = JSONResponse({"redirect": config.get("logout") or "/"})
+        res.delete_cookie("__Host-sliops-session", path="/", secure=True, httponly=True, samesite="lax")
+        return res
+
+    @api.get("/api/me")
+    def me(req: Request):
+        with db.tx() as q:
+            u = ctx.actor(q, req)
+            return {k: u[k] for k in ("email", "name", "roles", "theme")}
+
+    @api.post("/api/preferences")
+    def preferences(req: Request, body: dict):
+        need(body.get("theme") in ("light", "dark", "classic"), "Invalid theme")
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            q.execute("UPDATE users SET theme=? WHERE email=?", (body["theme"], u["email"]))
+            audit(q, u["email"], "preference.theme", u["email"], {"theme": body["theme"]})
+        return {"ok": True}
+
+    @api.get("/api/catalog")
+    def catalog(req: Request):
+        with db.tx() as q:
+            u = ctx.actor(q, req)
+            return {
+                "categories": CATEGORIES,
+                "notes": NOTES,
+                "handover": HANDOVER,
+                "forms": {k: v for k, v in FORMS.items() if k != "delivery_entry"},
+                "pending_forms": PENDING_FORMS,
+                "locations": [
+                    dict(x, external_ids=json.loads(x["external_ids"]))
+                    for x in q.all("SELECT * FROM locations WHERE active=1 ORDER BY name")
+                ],
+                "users": [
+                    directory_entry(x, u) for x in q.all("SELECT email,name,roles FROM users WHERE enabled=1 ORDER BY name")
+                ],
+                "vendor_fields": VENDOR_FIELDS,
+                "policy": {
+                    "shift_operators": ctx.policy.shift_operators,
+                    "vendor_distinct_contributors": ctx.policy.vendor_distinct_contributors,
+                    "site_history_lookback_hours": ctx.policy.site_history_lookback_hours,
+                    "reopen_roles": sorted(ctx.policy.reopen_roles),
+                    "workflow_role_policy": ctx.policy.workflow_role_policy,
+                    "external_signing": ctx.policy.external_signing,
+                },
+                "safety_schemas": published_catalog(q),
+                "timezone": "America/Chicago",
+                "logistics_enabled": False,
+            }
+
+    @api.get("/api/notifications")
+    def notifications(req: Request):
+        with db.tx() as q:
+            u = ctx.actor(q, req)
+            return q.all(
+                "SELECT id,email,record_id,message,created,read_at,kind FROM notifications WHERE email=? ORDER BY created DESC LIMIT 200",
+                (u["email"],),
+            )
+
+    @api.post("/api/notifications/{nid}/read")
+    def read_notification(req: Request, nid: str):
+        from app.core.db import now
+
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            need(q.one("SELECT id FROM notifications WHERE id=? AND email=?", (nid, u["email"])), "Notification not found")
+            q.execute("UPDATE notifications SET read_at=? WHERE id=? AND email=? AND read_at IS NULL", (now(), nid, u["email"]))
+            return {"ok": True}
+
+    # -------------------------------------------------------------- administration
+    @api.get("/api/admin/users")
+    def users(req: Request):
+        with db.tx() as q:
+            u = ctx.actor(q, req)
+            need(is_high_admin(u), "High Administrator required")
+            return [
+                {**x, "roles": json.loads(x["roles"]), "enabled": bool(x["enabled"])}
+                for x in q.all("SELECT email,name,roles,enabled,subject FROM users ORDER BY name")
+            ]
+
+    @api.post("/api/admin/users")
+    def user_save(req: Request, b: dict):
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            need(is_high_admin(u), "High Administrator required")
+            email = text(b.get("email"), "Email", 254).lower()
+            need(email.rsplit("@", 1)[-1] in config["domains"], "Invalid organization domain")
+            new_roles = b.get("roles")
+            need(isinstance(new_roles, list) and new_roles and set(new_roles) <= ROLES, "Invalid roles")
+            name = text(b.get("name"), "Name", 200)
+            subject = b.get("subject") or None
+            need(config["mode"] != "oidc" or (isinstance(subject, str) and subject.strip()), "Verified IdP subject required")
+            enabled = b.get("enabled", True) is True
+            need(email != u["email"] or (enabled and "high_admin" in new_roles), "Cannot remove own high-admin access")
+            q.lock(f"user:{email}")
+            old = q.one("SELECT * FROM users WHERE email=?", (email,))
+            q.execute(
+                "INSERT INTO users(email,name,roles,enabled,subject) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET "
+                "name=excluded.name,roles=excluded.roles,enabled=excluded.enabled,subject=excluded.subject",
+                (email, name, encode(sorted(set(new_roles))), int(enabled), subject),
+            )
+            audit(
+                q,
+                u["email"],
+                "user.configure",
+                email,
+                {"previous_roles": json.loads(old["roles"]) if old else [], "roles": new_roles, "enabled": enabled},
+            )
+            if enabled and "operator" in new_roles:
+                # Newly enrolled operators inherit only notices addressed to all operators,
+                # never notices targeted at named operators.
+                from app.domains.control_room import notice_recipients
+
+                for row in q.all("SELECT * FROM records WHERE kind='note' AND state='published'"):
+                    n = unpack(row)
+                    if n["payload"].get("type") == "Mandatory notice" and email in notice_recipients(ctx, q, n["payload"]):
+                        if q.insert_ignore(
+                            "notices", ("id", "revision", "email", "acknowledged"), (n["id"], n["revision"], email, None)
+                        ):
+                            notify(
+                                q,
+                                email,
+                                n["id"],
+                                "Mandatory notice: " + n["title"],
+                                kind="notice",
+                                dedupe=f"notice:{n['id']}:{n['revision']}",
+                            )
+            return {"ok": True}
+
+    @api.post("/api/admin/locations")
+    def location_save(req: Request, b: LocationInput):
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            need(is_admin(u), "Administrator required")
+            name = text(b.name, "Location name", 200)
+            need(
+                all(isinstance(k, str) and isinstance(v, str) for k, v in b.external_ids.items()), "External IDs must be strings"
+            )
+            q.lock("location-registry")
+            for x in q.all("SELECT * FROM locations"):
+                need(x["name"].casefold() != name.casefold(), "Location already exists")
+                need(
+                    not any(v and json.loads(x["external_ids"]).get(k) == v for k, v in b.external_ids.items()),
+                    "External ID already mapped",
+                )
+            rid = uid()
+            q.execute("INSERT INTO locations VALUES (?,?,?,1)", (rid, name, encode(b.external_ids)))
+            audit(q, u["email"], "location.create", rid, {"name": name, "external_ids": b.external_ids})
+            return {"id": rid}
+
+    @api.get("/api/integrations/maintainx")
+    def maintainx_status(req: Request):
+        """Latest MaintainX snapshot and which MaintainX locations are mapped to canonical sites."""
+        with db.tx() as q:
+            u = ctx.actor(q, req)
+            need(is_admin(u), "Administrator required")
+            run, locations, _ = mx_inventory(q)
+            mapped = {
+                str(json.loads(x["external_ids"]).get("MaintainX", ""))
+                for x in q.all("SELECT external_ids FROM locations WHERE active=1")
+            }
+            return {
+                "snapshot": run,
+                "locations": [
+                    {
+                        "id": mx_id,
+                        "name": str(row.get("name") or mx_id),
+                        "parent_id": str(row.get("parentId") or ""),
+                        "mapped": mx_id in mapped,
+                    }
+                    for mx_id, row in sorted(locations.items())
+                ],
+            }
+
+    @api.get("/api/admin/audit")
+    def audit_list(
+        req: Request, actor: str = "", action: str = "", target: str = "", before: str = "", before_id: str = "", limit: int = 100
+    ):
+        """Audit Explorer with filters and keyset pagination (newest first)."""
+        need(1 <= limit <= 500, "Invalid limit")
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            need(is_high_admin(u), "High Administrator required")
+            where, args = [], []
+            for col, value in (("actor", actor), ("target", target)):
+                if value:
+                    where.append(f"{col}=?")
+                    args.append(value)
+            if action:
+                where.append("action LIKE ?")
+                args.append(action.replace("%", "") + "%")
+            if before:
+                where.append("(at < ? OR (at = ? AND id < ?))")
+                args += [before, before, before_id]
+            sql = "SELECT * FROM audit" + (" WHERE " + " AND ".join(where) if where else "")
+            rows = q.all(sql + " ORDER BY at DESC, id DESC LIMIT ?", (*args, limit))
+            audit(q, u["email"], "audit.view", "audit", {"actor": actor, "action": action, "target": target})
+            last = rows[-1] if len(rows) == limit else None
+            return {"items": rows, "next": {"before": last["at"], "before_id": last["id"]} if last else None}

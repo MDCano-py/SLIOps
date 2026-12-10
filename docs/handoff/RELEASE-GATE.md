@@ -1,0 +1,20 @@
+# Fixed implementation sequence and release gates
+
+Freeze feature scope. The user wants actual completed functionality, not another report. All mandatory requirements are in PRODUCT-REQUIREMENTS and ACCEPTANCE-CRITERIA. No general employee release if any core requirement is incomplete, not accepted or safely disabled pending approval. Engineering-only isolated staging may be installed after package/security verification with explicit approval, not a pilot or production approval. Do not hide missing requirements via a feature flag and then declare completion.
+
+## Implementation sequence (one repository, independent workstreams may proceed in parallel)
+1. Baseline: inspect source, pinned dependencies, fix current lint/security failures, safe local SQLite, disposable local PG and both browser suites. Add CI gates; secret scan. Preserve test coverage and record commit. Review bulk fetch/security/performance. Confirm reference materials and external input owners immediately.
+2. P0 forms & documents: real versioned form registry and exact approved BOL/JSA Full/Lite/SWP lifecycle and renderers; internal/external NDA/MSA execution incl isolated invite/OTP and evidence, Legal routing. Implement engines and tests before owner activation; obtain actual approved revisions as early as possible.
+3. P0 operational: production roster/matrix adapter, drivers/nonoperator duty and qualified coverage, MaintainX work orders/live sync contract, complete site/shift handover prefill, supervisor dashboards and mandatory acknowledgement end-to-end. Add actual UI and audit tests, not only API probes.
+4. P0 vendor: registry import, BC read-only eligibility, reviewed legal gates, per-section and staged permission correctness, no auto-activation.
+5. P1 mandatory workflows & records: time-limited delegation and absence handling, escalation/recovery, exact historical renderer and native legacy migration pipeline with dry run/validation/reconciliation and binary preservation. P1 means sequence, NOT optional or post-release.
+6. Hardening: performance with synthetic realistic volume, scoped service identity, authorization regression on every view/export/search, concurrency, idempotency, accessibility/mobile/print, dependency + secret scan, restricted runtime DB grant tests, monitoring, recovery. No regression of existing features.
+7. Isolated EC2 acceptance: pinned final commit, staging identity, DB, S3/scanner, approved integrations, role walkthrough, backup/restore and change record. Existing staged acceptance checklist must be expanded to cover all mandatory workflows; disabled safety forms is not an acceptable production completion condition. Sign-off Operations, HSE/transport, Legal, AP/vendor, Records/DBA, Cyber and IT; controlled pilot after mandatory functions accepted, then explicit production authorization.
+
+## Release verdicts
+- CODE COMPLETE: every software requirement implemented, UI/API/persistence/tests working; exact safety/Legal definitions and contracts represented accurately, approval-dependent activation distinguished. No unsupported claims of live validation.
+- STAGING GO: pinned full test suites, security/secret scans, environment isolation validated, explicit staging approval; no core workflow falsely active. Engineering staging does not mean employee use.
+- PILOT GO: all mandatory workflows implemented AND approved, actual staging identities and integration acceptance, representative users complete workflows, critical defects zero, rollback tested. Any unmet mandatory criteria = NO-GO.
+- PRODUCTION GO: pilot acceptance and owner approvals, verified migration/reconciliation, operational support, monitoring, signed change approval; no automatic deployment. Logistics/future RAG/ML intentionally deferred only.
+
+Evidence: use requirement IDs and commit SHA. Do not overclaim based on test counts. New build invalidates stale test/security logs. Document decisions and blocked inputs, but keep implementing all independent code. Final artifact generated from approved commit; Git is authoritative, not ZIP exchanges.

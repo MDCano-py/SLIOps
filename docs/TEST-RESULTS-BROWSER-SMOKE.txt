@@ -1,0 +1,13 @@
+Boot with ES modules under production CSP: passed
+Navigation (11 destinations): passed
+Three appearance modes: passed
+Shift Log: Central time from a Tokyo browser + MaintainX asset picker: passed
+Mandatory notice shown inline without losing the open editor: passed
+Handover autosave (queued edits, flush on submit, single record): passed
+Schedule CSV preview + publish, month grid in Central time: passed
+Structured vendor section autosave: passed
+MaintainX discovery and Audit Explorer: passed
+Workspace refresh after external change: passed
+Incoming handover acknowledgement by the receiving operator: passed
+No page errors or CSP violations
+exit=0

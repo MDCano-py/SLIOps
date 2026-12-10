@@ -1,0 +1,191 @@
+test_auth_roles_and_notices (tests.test_core.Core.test_auth_roles_and_notices) ... ok
+test_coverage_award (tests.test_core.Core.test_coverage_award) ... ok
+test_pdf_multi_signature (tests.test_core.Core.test_pdf_multi_signature) ... ok
+test_schedule_handover (tests.test_core.Core.test_schedule_handover) ... ok
+test_shift_log_history_export (tests.test_core.Core.test_shift_log_history_export) ... ok
+test_theme_and_form (tests.test_core.Core.test_theme_and_form) ... ok
+test_vendor_sections (tests.test_core.Core.test_vendor_sections) ... ok
+test_pdf_preview_authorization_and_dimensions (tests.test_final_operational.FileWorkflows.test_pdf_preview_authorization_and_dimensions) ... ok
+test_xlsx_schedule_preview_and_atomic_publication (tests.test_final_operational.FileWorkflows.test_xlsx_schedule_preview_and_atomic_publication) ... ok
+test_cancel_future_shift_releases_overlap_but_preserves_history (tests.test_final_operational.OperationalCompletion.test_cancel_future_shift_releases_overlap_but_preserves_history) ... ok
+test_completed_shift_retains_historical_site_access (tests.test_final_operational.OperationalCompletion.test_completed_shift_retains_historical_site_access) ... ok
+test_form_amendment_preserves_original_and_rejects_unrelated_user (tests.test_final_operational.OperationalCompletion.test_form_amendment_preserves_original_and_rejects_unrelated_user) ... ok
+test_handover_amendment_after_completion_requires_new_ack_revision (tests.test_final_operational.OperationalCompletion.test_handover_amendment_after_completion_requires_new_ack_revision) ... ok
+test_prefill_filters_sites_and_preserves_source_revision (tests.test_final_operational.OperationalCompletion.test_prefill_filters_sites_and_preserves_source_revision) ... ok
+test_targeted_notice_includes_dual_role_operator_not_unassigned (tests.test_final_operational.OperationalCompletion.test_targeted_notice_includes_dual_role_operator_not_unassigned) ... ok
+test_structured_request_fields_are_validated_and_versioned (tests.test_final_operational.StructuredWorkflow.test_structured_request_fields_are_validated_and_versioned) ... ok
+test_template_permissions_and_branching_run (tests.test_final_operational.Workflows.test_template_permissions_and_branching_run) ... ok
+test_workflow_draft_publish_retire_and_invalid_branch (tests.test_final_operational.Workflows.test_workflow_draft_publish_retire_and_invalid_branch) ... ok
+test_assignment_notifications_are_not_duplicated (tests.test_findings.Notifications.test_assignment_notifications_are_not_duplicated) ... ok
+test_failed_business_write_sends_nothing (tests.test_findings.Notifications.test_failed_business_write_sends_nothing) ... ok
+test_outbox_written_in_transaction_and_delivered_with_retry (tests.test_findings.Notifications.test_outbox_written_in_transaction_and_delivered_with_retry) ... Notification 5f62430b-e4a9-471b-a43a-81e0b678cc89 via email failed (attempt 1): SMTP down
+ok
+test_concurrent_duplicate_submission (tests.test_findings.PostgresConcurrency.test_concurrent_duplicate_submission) ... ok
+test_concurrent_edits_of_same_revision_only_one_wins (tests.test_findings.PostgresConcurrency.test_concurrent_edits_of_same_revision_only_one_wins) ... ok
+test_concurrent_overlapping_shift_publications (tests.test_findings.PostgresConcurrency.test_concurrent_overlapping_shift_publications) ... ok
+test_unrelated_writes_do_not_wait_on_each_other (tests.test_findings.PostgresConcurrency.test_unrelated_writes_do_not_wait_on_each_other)
+While one transaction holds a record lock, a write to a different record completes immediately. ... ok
+test_access_denials_are_audited (tests.test_findings.ReviewFindings.test_access_denials_are_audited) ... ok
+test_assignee_cannot_read_unpublished_draft (tests.test_findings.ReviewFindings.test_assignee_cannot_read_unpublished_draft) ... ok
+test_audit_explorer_filters_and_pages (tests.test_findings.ReviewFindings.test_audit_explorer_filters_and_pages) ... ok
+test_cannot_progress_unpublished_task (tests.test_findings.ReviewFindings.test_cannot_progress_unpublished_task) ... ok
+test_directory_does_not_expose_privileged_roles (tests.test_findings.ReviewFindings.test_directory_does_not_expose_privileged_roles) ... ok
+test_document_revisions_are_retrievable (tests.test_findings.ReviewFindings.test_document_revisions_are_retrievable) ... ok
+test_export_outcome_is_recorded (tests.test_findings.ReviewFindings.test_export_outcome_is_recorded) ... ok
+test_idempotent_create (tests.test_findings.ReviewFindings.test_idempotent_create) ... ok
+test_malformed_bodies_return_json_errors (tests.test_findings.ReviewFindings.test_malformed_bodies_return_json_errors) ... ok
+test_malformed_signers_are_rejected_cleanly (tests.test_findings.ReviewFindings.test_malformed_signers_are_rejected_cleanly) ... ok
+test_published_shift_requires_three_operators (tests.test_findings.ReviewFindings.test_published_shift_requires_three_operators) ... ok
+test_records_are_paginated (tests.test_findings.ReviewFindings.test_records_are_paginated) ... ok
+test_state_transitions_are_enforced (tests.test_findings.ReviewFindings.test_state_transitions_are_enforced) ... ok
+test_sync_reports_changes (tests.test_findings.ReviewFindings.test_sync_reports_changes) ... ok
+test_task_assignees_must_have_operations_access (tests.test_findings.ReviewFindings.test_task_assignees_must_have_operations_access) ... ok
+test_tax_id_restricted_to_ap (tests.test_findings.ReviewFindings.test_tax_id_restricted_to_ap) ... ok
+test_vendor_autosave_skips_unchanged_values (tests.test_findings.ReviewFindings.test_vendor_autosave_skips_unchanged_values) ... ok
+test_vendor_contributors_edit_different_sections_without_conflict (tests.test_findings.ReviewFindings.test_vendor_contributors_edit_different_sections_without_conflict)
+2.1 defect reproduced by the comparison: a save on one section 409'd another contributor. ... ok
+test_vendor_sections_are_redacted_per_contributor (tests.test_findings.ReviewFindings.test_vendor_sections_are_redacted_per_contributor) ... ok
+test_vendor_structured_fields_validated_on_submit (tests.test_findings.ReviewFindings.test_vendor_structured_fields_validated_on_submit) ... ok
+test_vendor_workflow_policy (tests.test_findings.ReviewFindings.test_vendor_workflow_policy) ... ok
+test_stale_coverage_cannot_be_applied_for (tests.test_merged.Coverage.test_stale_coverage_cannot_be_applied_for) ... ok
+test_documents_visible_to_participants_only (tests.test_merged.Documents.test_documents_visible_to_participants_only) ... ok
+test_late_commit_is_not_skipped (tests.test_merged.EventReceipts.test_late_commit_is_not_skipped)
+An event whose timestamp is older than one already consumed is still delivered. ... ok
+test_per_consumer_at_least_once (tests.test_merged.EventReceipts.test_per_consumer_at_least_once) ... ok
+test_acknowledgement_requires_a_later_assignment (tests.test_merged.Handovers.test_acknowledgement_requires_a_later_assignment) ... ok
+test_incoming_acknowledgement_during_later_shift (tests.test_merged.Handovers.test_incoming_acknowledgement_during_later_shift) ... ok
+test_payload_aware (tests.test_merged.Idempotency.test_payload_aware) ... ok
+test_assets_inherit_through_parents (tests.test_merged.MaintainX.test_assets_inherit_through_parents) ... ok
+test_pagination_cannot_leave_maintainx (tests.test_merged.MaintainX.test_pagination_cannot_leave_maintainx) ... ok
+test_rate_limits_are_retried_and_duplicates_rejected (tests.test_merged.MaintainX.test_rate_limits_are_retried_and_duplicates_rejected) ... ok
+test_without_snapshot_reporting_still_works (tests.test_merged.MaintainX.test_without_snapshot_reporting_still_works) ... ok
+test_delivery_runs_outside_database_transactions (tests.test_merged.NotificationDelivery.test_delivery_runs_outside_database_transactions) ... ok
+test_expired_claim_is_retried (tests.test_merged.NotificationDelivery.test_expired_claim_is_retried) ... ok
+test_contributors_save_different_sections_concurrently (tests.test_merged.PostgresVendorConcurrency.test_contributors_save_different_sections_concurrently) ... ok
+test_audited_reopen_by_authorized_roles (tests.test_merged.Reopen.test_audited_reopen_by_authorized_roles) ... ok
+test_submitted_forms_cannot_be_reopened (tests.test_merged.Reopen.test_submitted_forms_cannot_be_reopened) ... ok
+test_import_preview_then_atomic_publish (tests.test_merged.Schedules.test_import_preview_then_atomic_publish) ... ok
+test_import_rejects_what_it_cannot_map (tests.test_merged.Schedules.test_import_rejects_what_it_cannot_map) ... ok
+test_location_cannot_be_double_covered (tests.test_merged.Schedules.test_location_cannot_be_double_covered) ... ok
+test_started_shift_is_immutable (tests.test_merged.Schedules.test_started_shift_is_immutable) ... ok
+test_incoming_operator_reads_recent_site_history (tests.test_merged.ShiftContinuity.test_incoming_operator_reads_recent_site_history) ... ok
+test_site_scope_matches_corrective_rule (tests.test_merged.SiteHistory.test_site_scope_matches_corrective_rule) ... ok
+test_upgrade_from_2_0_corrective_schema (tests.test_migration.Migration.test_upgrade_from_2_0_corrective_schema)
+A staging database created by the 2.0 Corrective build upgrades in place and keeps working. ... ok
+test_upgrade_from_2_0_schema (tests.test_migration.Migration.test_upgrade_from_2_0_schema) ... ok
+test_upgrade_from_2_1_schema (tests.test_migration.Migration.test_upgrade_from_2_1_schema)
+A 2.1 database (migrations 1-2 applied, notification queued) gains migration 3 only. ... ok
+test_create_endpoints_are_idempotent (tests.test_prestaging.DuplicateSubmissions.test_create_endpoints_are_idempotent) ... ok
+test_workflow_start_and_advance_are_idempotent (tests.test_prestaging.DuplicateSubmissions.test_workflow_start_and_advance_are_idempotent) ... ok
+test_acknowledgements_stay_revision_specific (tests.test_prestaging.HandoverRevisions.test_acknowledgements_stay_revision_specific) ... ok
+test_states_are_preserved_and_legacy_closed_is_reported_not_reclassified (tests.test_prestaging.HistoricalShiftStates.test_states_are_preserved_and_legacy_closed_is_reported_not_reclassified) ... ok
+test_failure_mid_transaction_leaves_nothing_behind (tests.test_prestaging.InterruptedSaves.test_failure_mid_transaction_leaves_nothing_behind) ... Unhandled error PUT /api/records/dff411f2-7cb0-4016-8cf2-be0fcd28bbae [636d73b0-7adb-4b97-8838-39ac9d7ac945]
+Traceback (most recent call last):
+  File "/home/claude/final/SLIOps/app/main.py", line 87, in security
+    res = await call_next(req)
+          ^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 2965, in app
+    await route.handle(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 1381, in handle
+    await super().handle(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/routing.py", line 289, in handle
+    await self.app(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 179, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 165, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 769, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/routing.py", line 390, in run_endpoint_function
+    return await run_in_threadpool(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+        _run_sync_endpoint, function=dependant.call, arguments=values
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/tmp/venv-up/lib/python3.13/site-packages/starlette/concurrency.py", line 34, in run_in_threadpool
+    return await anyio.to_thread.run_sync(func)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2706, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 1100, in run
+    result = context.run(func, *args)
+  File "/tmp/venv-up/lib/python3.13/site-packages/fastapi/telemetry/_api.py", line 251, in _run_sync_endpoint
+    return function(**arguments)
+  File "/home/claude/final/SLIOps/app/domains/records_api.py", line 109, in update
+    return write(req, b, rid)
+  File "/home/claude/final/SLIOps/app/domains/records_api.py", line 98, in write
+    record = save(q, u["email"], body.kind, title, payload, audience, body.state, old)
+  File "/home/claude/final/SLIOps/app/core/records.py", line 89, in save
+    project(q, record)
+    ~~~~~~~^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/unittest/mock.py", line 1169, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/unittest/mock.py", line 1173, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/unittest/mock.py", line 1234, in _execute_mock_call
+    raise effect
+RuntimeError: disk full
+ok
+test_retry_after_lost_response_does_not_duplicate (tests.test_prestaging.InterruptedSaves.test_retry_after_lost_response_does_not_duplicate)
+The request committed but the browser never saw the response; the retry resolves the outcome. ... ok
+test_all_operators_requires_confirmation (tests.test_prestaging.NoticeAudience.test_all_operators_requires_confirmation) ... ok
+test_audience_must_be_explicit (tests.test_prestaging.NoticeAudience.test_audience_must_be_explicit) ... ok
+test_legacy_notice_keeps_its_published_behaviour_and_is_reported (tests.test_prestaging.NoticeAudience.test_legacy_notice_keeps_its_published_behaviour_and_is_reported) ... ok
+test_new_operator_inherits_only_all_operator_notices (tests.test_prestaging.NoticeAudience.test_new_operator_inherits_only_all_operator_notices) ... ok
+test_selected_notice_reaches_only_selected_operators (tests.test_prestaging.NoticeAudience.test_selected_notice_reaches_only_selected_operators) ... ok
+test_unauthorized_actions_are_rejected (tests.test_prestaging.UnauthorizedWorkflowActions.test_unauthorized_actions_are_rejected) ... ok
+test_all_approvers_task_step_waits_for_everyone (tests.test_prestaging.WorkflowAssignment.test_all_approvers_task_step_waits_for_everyone) ... ok
+test_all_required_approvers (tests.test_prestaging.WorkflowAssignment.test_all_required_approvers) ... ok
+test_designated_individual (tests.test_prestaging.WorkflowAssignment.test_designated_individual) ... ok
+test_environment_default_policy (tests.test_prestaging.WorkflowAssignment.test_environment_default_policy) ... ok
+test_first_qualified_responder (tests.test_prestaging.WorkflowAssignment.test_first_qualified_responder) ... ok
+test_pinned_runs_without_policy_behave_as_published (tests.test_prestaging.WorkflowAssignment.test_pinned_runs_without_policy_behave_as_published)
+Runs pinned before role policies existed keep first-responder behaviour. ... ok
+test_role_holders_lookup_is_admin_only (tests.test_prestaging.WorkflowAssignment.test_role_holders_lookup_is_admin_only) ... ok
+test_cross_site_writes_rejected (tests.test_security.Security.test_cross_site_writes_rejected) ... ok
+test_cross_user_record_access (tests.test_security.Security.test_cross_user_record_access) ... ok
+test_errors_do_not_leak_internals (tests.test_security.Security.test_errors_do_not_leak_internals) ... ok
+test_gateway_identity_and_enrollment_required (tests.test_security.Security.test_gateway_identity_and_enrollment_required) ... ok
+test_history_tampering_is_detected (tests.test_security.Security.test_history_tampering_is_detected) ... ok
+test_notifications_belong_to_their_recipient (tests.test_security.Security.test_notifications_belong_to_their_recipient) ... ok
+test_privileged_endpoints (tests.test_security.Security.test_privileged_endpoints) ... ok
+test_security_headers (tests.test_security.Security.test_security_headers) ... ok
+
+----------------------------------------------------------------------
+Ran 98 tests in 12.681s
+
+OK

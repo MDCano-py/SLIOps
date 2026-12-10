@@ -1,0 +1,15 @@
+[Unit]
+Description=SLIOps overdue workflow escalation
+After=network-online.target
+[Service]
+Type=oneshot
+User=sliops
+Group=sliops
+WorkingDirectory=/opt/sliops-v2-staging/current
+EnvironmentFile=/etc/sliops-v2-staging.env
+ExecStart=/opt/sliops-v2-staging/current/.venv/bin/python -m app.manage workflow-escalate-due
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077

@@ -1,0 +1,2 @@
+All matched files use Prettier code style!
+Formatting and lint checks passed.

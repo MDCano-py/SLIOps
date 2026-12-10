@@ -1,0 +1,16 @@
+{
+  "name": "sliops-frontend-tooling",
+  "private": true,
+  "description": "Development-only formatting and lint tools for web/js. Nothing here is deployed or served.",
+  "scripts": {
+    "format": "prettier --write \"web/js/**/*.js\" web/style.css",
+    "format:check": "prettier --check \"web/js/**/*.js\" web/style.css",
+    "lint": "eslint web/js"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "globals": "17.15.0",
+    "prettier": "3.10.2"
+  }
+}

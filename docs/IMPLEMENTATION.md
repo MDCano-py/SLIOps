@@ -1,0 +1,39 @@
+# Implementation and acceptance status
+
+> **2.2 update:** this table is historical. For current status see `TRACEABILITY-MATRIX.md` and `UNRESOLVED-REQUIREMENTS.md`, which supersede it.
+>
+> **2.1 update:** the review findings are addressed in `history/CHANGES-2.1.md`. That covers resource permissions, workflow states, shift staffing, vendor policy and redaction, the autosave queue, Central-time calendar, live sync, pagination, document revision retrieval, export outcomes, outbox notifications, idempotency, row-level locking and PostgreSQL validation. Where this table still lists one of those as remaining, CHANGES-2.1 supersedes it. The acceptance gates below still apply.
+
+## Scope status
+
+| Domain | Implemented in clean build | Remaining / acceptance |
+|---|---|---|
+| Shell | V3 brand, single navigation, server-persisted 3 themes, employee Start Center | Real browser/employee accessibility and all role-specific screens |
+| Identity | OIDC with state, nonce, PKCE and verified RS256 claims, or explicit trusted-header mode; real enrolled users only; server authorization | Validate actual AuthBridge contract, OIDC subject/tenant/app entitlement, logout and revocation, Appgate, permission/resource scoping and Cyber review |
+| Control Room | Full-width Shift Log with original 13 categories, dates, location choice across active sites, multiple assignees, revisions; Notes & MOC with ACT folded in; Working Board; tasks, progress; SOP publication and ack; operational calendar records | Detailed working board/pressing points, SOP assignment lifecycle, Ops Calendar integration, category administration, station/asset hierarchy, supervisor reports, richer filters and handover prefills |
+| Scheduling | Published shift windows, three-slot editor, automatic current assignment, day/week/month, server overlap checks, Job Board apply/award in same transaction | Calendar timezone currently follows browser; Central detail labels. Actual rota import, driver scheduling and qualification rules beyond operator role, shift edits/closures, concurrent staging tests |
+| Handover | 12 exact consolidated source sections, structured WO and condition rows, server autosave, submission lock, day/night history | Test autosave under network loss and navigation, incoming acknowledgement, automatic context prefilling and supervisor reports |
+| Notices | Only explicit operators; per revision/user; pending gate; persisted notifications; 10-second polling across app; new operator enrollment backfill | Real multi-user testing, notification durability/failure retry, escalation, SSE, email/Teams, complete recipient scope and ack policy |
+| Vendors | Sections 1+5, 2, 3, 4; separately persisted, attribution and revision; return, review, AP | Detailed original fields, autosave, granular section visibility, delegation, Jordan inventory and ERP verification; no vendor is automatically activated |
+| Documents | Actual uploaded flattened PDF, coordinate-validated multi-fields, identity-bound internal signatures, drawing/saved image, explicit consent, time stamp, original and intermediate/final PDF objects, SHA-256, PDF view history | Drag/drop field placement; signed original retrieval by revision; external signers/OTP, sealed cryptographic evidence, consent review, PDF edge cases/Unicode, S3 scanning/retention and legal approval. No claim of cryptographic digital signature |
+| Forms | Representative structured general, parts, equipment, work order and roll-off requests, saved drafts and records | Exact BOL/JSA/SWP deliberately NOT available until approved safety forms are restored, verified and signed; no safety or transport paperwork approximation used in production. Original published/custom forms, workflow designer, general approval routes, MaintainX work-order submission are outstanding |
+| Records | Shared immutable snapshots, hash, JSON/PDF export after historical commit; server reconstructs generated PDFs; exact signed bytes retained | Combined report exports, all legacy imports/exports, attachment management, retention/Unicode/pagination review, revision-level file retrieval, DLP; cannot prevent browser copying/screenshots |
+| Audit | Server-authenticated actor for business actions; UI action identifiers and page/record open telemetry; high-admin-only explorer | More comprehensive security events, access denials, pagination/filters, export outcome records, WORM/retention and least privilege; UI clicks are not authoritative transaction evidence |
+| Data | Stable record IDs, schema/event versions, timestamp, source, hash, external site crosswalk, SQL projections, versioned retrieval and event cursor | Typed schema registry, rich relational asset and measurement tables, incremental delivery/consumers, data-quality governance, permission-aware RAG, UNS/Snowflake, Power BI service credentials and source lineage |
+| Logistics | Not enabled; no dependency on Ignition, HiveMQ, Samsara or ERP | Full chemical lifecycle implementation and validated live data/constraints remain separate; no dispatch engine or fake data |
+| MaintainX | External ID slots and reviewed location import | Actual API discovery/sync, approved hierarchy/asset mappings, history and work-order integration pending; must be validated before operators rely on it |
+
+## Test evidence and gates
+
+Local tests use isolated temp SQLite and private test-object directory; header mode fixture is not a production login option. 33 automated tests pass on SQLite and on real PostgreSQL 16 (concurrency included), plus a Chromium end-to-end run under the production CSP (see docs/*TEST-RESULTS*.txt). Chromium browser smoke uses in-process fetch bridge to the actual API because direct localhost navigation was blocked. It passed 11 navigation destinations plus initial Home, three themes, Shift Log submission, month grid and Audit Explorer. This does NOT test network, CSP deployment, real SSO, database, browser PDF viewer, role revocation, concurrency or all form/document interactions. See included logs. Production database driver/server not installed; no live AWS access. No exhaustive feature-parity or dependency vulnerability test performed.
+
+Required before general employee use:
+- Restore backup, migrate new PostgreSQL and verify immutable table privileges. Run tests with actual PostgreSQL variant, exercise restart, concurrency, lost network, duplicate submit and restore.
+- Confirm identity configuration, verified subject, role mapping, Appgate, no admin mandatory acknowledgement unless explicitly operator, real roster, role revocation and cross-resource authorization. Cyber must verify CSRF, XSS, IDOR, TLS, session lifetime and audit retention.
+- Publish actual three-operator shifts; confirm midnight, DST, assigned locations, overlap, coverage approval and historical assignment accuracy. Verify complete handover forms and incoming handover behavior. Verify all Control Room meeting decisions including no standalone ACT or Quick Entry.
+- Complete acceptance for exact BOL/JSA/SWP, custom forms and workflow engine, real MaintainX location/asset relationships; validate all workflows rather than assuming generic forms replace approved paperwork.
+- Validate role-scoped notices and multi-user flows. Test PDF signature methods, preview, original/executed retention and scanned uploads, real S3 permissions; legal sign-off before using as binding agreements.
+- Export records, verify transaction precedes file release, source changes don't change prior versions, inspect PDFs, retain original/executed bytes. Confirm retention and data governance.
+- Confirm no integration outage prevents operational workflow. Logistics remains disabled, future ingestion adapters are not built.
+
+**NO-GO for production today.** This is meaningful new executable core, not an implementation-complete application. Do not install over current EC2 service.

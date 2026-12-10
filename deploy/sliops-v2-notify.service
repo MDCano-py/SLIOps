@@ -1,0 +1,19 @@
+[Unit]
+Description=SLIOps notification outbox worker (isolated staging)
+After=network-online.target sliops-v2-staging.service
+Wants=network-online.target
+[Service]
+User=sliops
+Group=sliops
+WorkingDirectory=/opt/sliops-v2-staging/current
+EnvironmentFile=/etc/sliops-v2-staging.env
+ExecStart=/opt/sliops-v2-staging/current/.venv/bin/python -m app.manage notify-worker
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+[Install]
+WantedBy=multi-user.target

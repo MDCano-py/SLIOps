@@ -1,0 +1,5 @@
+# Development and verification tools only. Never installed on the staging/production host.
+-r requirements.txt
+ruff==0.16.9
+pip-audit==2.10.1
+playwright==1.63.0
