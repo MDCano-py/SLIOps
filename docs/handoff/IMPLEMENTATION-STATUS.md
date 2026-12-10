@@ -52,6 +52,8 @@ Preserved FORM-01/DOC-02 engines. Recovered and adapted remaining operational pa
 
 Schema migration 5 applied for `mx_sync_status`, `bc_observations`, `migration_*`.
 
+Commit: `5b0e2ae`. Paths include `app/safety_definitions/`, `app/maintainx.py`, `app/domains/delegation.py`, `app/domains/migration.py`, `app/business_central.py`, `app/domains/external_signing.py`, `app/domains/completion.py`, `app/domains/control_room.py`, schema migration 5, `web/js/actions.js`, `web/js/views.js`, `tests/test_operational_parity.py`.
+
 Tests on Python 3.12 / SQLite (no `SLIOPS_TEST_DATABASE_URL`): `tests.test_operational_parity` (7), prior safety/external suites, and full `tests/test_*.py` discovery: **128 tests, 122 passed, 6 skipped**. Skips: 5 PostgreSQL-only (local Postgres service running but disposable `sliops_test` credentials not configured in this session), 1 Poppler preview (`pdftoppm` absent). Chromium browser suite not re-run in this wave.
 
 Remaining external input: disposable Postgres test role URL + `SLIOPS_ALLOW_TEST_SCHEMA_RESET=1`; Poppler; Chromium for browser acceptance; live MaintainX/BC credentials; HSE/Legal/Cyber activation approvals. Logistics remains disabled. Production untouched.
