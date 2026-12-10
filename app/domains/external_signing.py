@@ -101,6 +101,44 @@ def _bind_document(body, invitation):
         fail(422, "This session is not valid for that document")
 
 
+def _ordered_fields(fields: list[dict]) -> list[tuple[int, dict]] | None:
+    """Return fields sorted by explicit signing order, or None when order is not required."""
+    if not fields or not all("order" in field for field in fields):
+        return None
+    return sorted(enumerate(fields), key=lambda item: item[1]["order"])
+
+
+def _prior_unsigned(fields: list[dict], index: int) -> bool:
+    ordered = _ordered_fields(fields)
+    if ordered is None:
+        return False
+    for field_index, field in ordered:
+        if field_index == index:
+            return False
+        if not field.get("signed_at"):
+            return True
+    return False
+
+
+def expire_invitations(db) -> int:
+    """Expire open invitations past their token window. Safe for the due worker."""
+    count = 0
+    at = now()
+    with db.tx(True) as q:
+        rows = q.all(
+            "SELECT id,document_id FROM external_invitations WHERE status IN ('invited','verified') AND token_expires<=?",
+            (at,),
+        )
+        for row in rows:
+            q.execute(
+                "UPDATE external_invitations SET status='expired', session_hash=NULL, otp_hash=NULL WHERE id=?",
+                (row["id"],),
+            )
+            audit(q, "system", "external.expire", row["document_id"], {"invitation_id": row["id"]})
+            count += 1
+    return count
+
+
 def _issue_session(ctx, q, invitation):
     nonce = secrets.token_urlsafe(32)
     expires = _later(minutes=ctx.policy.external_session_minutes)
@@ -142,6 +180,7 @@ def register(api, ctx):
             need(index < len(fields), "Invalid field")
             field = fields[index]
             need(field.get("party") == "external" and not field.get("signed_at"), "This field is not an open external signature")
+            need(not _prior_unsigned(fields, index), "Earlier signature fields must be completed before this invitation")
             q.lock(f"external-field:{rid}:{index}")
             existing = q.one(
                 "SELECT id FROM external_invitations WHERE document_id=? AND field_index=? AND status IN ('invited','verified','locked')",
@@ -216,6 +255,76 @@ def register(api, ctx):
             )
             audit(q, user["email"], "external.revoke", rid, {"invitation_id": iid, "field": row["field_index"]})
             return {"ok": True}
+
+    @api.post("/api/documents/{rid}/external-invites/{iid}/remind")
+    def remind(req: Request, rid: str, iid: str, b: dict | None = None):
+        _require_boundary(ctx)
+        with db.tx(True) as q:
+            user = ctx.actor(q, req)
+            need("legal" in roles(user) or is_admin(user), "Legal or admin required")
+            held = claim(q, req, user["email"], "external.remind", {"id": rid, "invitation_id": iid, **(b or {})})
+            if held.replay:
+                return held.replay
+            ctx.get(q, rid, user)
+            row = q.one("SELECT * FROM external_invitations WHERE id=? AND document_id=?", (iid, rid))
+            need(row and row["status"] == "invited" and not _past(row["token_expires"]), "Invitation cannot be reminded")
+            need(row["otp_sends"] < ctx.policy.external_otp_sends, "Reminder limit reached")
+            if row["last_otp_at"] and not _past(_plus(row["last_otp_at"], RESEND_SECONDS)):
+                fail(422, "Wait before sending another reminder")
+            # Rotate token + OTP so the reminder delivery is usable without retaining plaintext tokens.
+            token = secrets.token_urlsafe(32)
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            q.execute(
+                "UPDATE external_invitations SET token_hash=?, token_expires=?, otp_hash=?, otp_expires=?, "
+                "otp_sends=otp_sends+1, last_otp_at=?, session_hash=NULL, session_expires=NULL WHERE id=?",
+                (
+                    _hash(token),
+                    _later(hours=ctx.policy.external_token_hours),
+                    _hash(code),
+                    _later(minutes=ctx.policy.external_otp_minutes),
+                    now(),
+                    iid,
+                ),
+            )
+            pending = "email" in ctx.policy.notify_channels
+            _queue(q, iid, row["recipient_email"], token, code, pending=pending)
+            audit(q, user["email"], "external.remind", rid, {"invitation_id": iid, "field": row["field_index"]})
+            return held.done(
+                {
+                    "ok": True,
+                    "delivery_status": "pending" if pending else "awaiting_channel",
+                    "expires": _later(hours=ctx.policy.external_token_hours),
+                }
+            )
+
+    @api.get("/api/documents/{rid}/external-invites")
+    def list_invites(req: Request, rid: str):
+        _require_boundary(ctx)
+        with db.tx() as q:
+            user = ctx.actor(q, req)
+            need("legal" in roles(user) or is_admin(user), "Legal or admin required")
+            ctx.get(q, rid, user)
+            rows = q.all(
+                "SELECT id,document_id,field_index,recipient_email,recipient_name,status,token_expires,otp_sends,"
+                "created_at,signed_at,revoked_at,evidence_sha256 FROM external_invitations WHERE document_id=? "
+                "ORDER BY field_index, created_at DESC",
+                (rid,),
+            )
+            return {"items": rows}
+
+    @api.get("/api/documents/{rid}/external-evidence")
+    def evidence(req: Request, rid: str):
+        _require_boundary(ctx)
+        with db.tx() as q:
+            user = ctx.actor(q, req)
+            need("legal" in roles(user) or is_admin(user), "Legal or admin required")
+            ctx.get(q, rid, user)
+            rows = q.all(
+                "SELECT id,invitation_id,document_id,at,recipient_email,consent,method,document_sha256,field_index "
+                "FROM external_evidence WHERE document_id=? ORDER BY at, field_index",
+                (rid,),
+            )
+            return {"items": rows}
 
     @api.post("/api/external/otp")
     def resend(req: Request, b: dict):
@@ -317,6 +426,7 @@ def register(api, ctx):
                 "This session is not valid for that document",
             )
             need(not field.get("signed_at"), "This field is already signed")
+            need(not _prior_unsigned(payload["fields"], row["field_index"]), "Earlier signature fields must be completed first")
             image = signature_image(b.get("image", "")) if method == "drawn" else None
             source, _sha = _bytes_for(ctx, payload)
             at = now()

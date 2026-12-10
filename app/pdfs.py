@@ -147,6 +147,8 @@ def validate_pdf(raw, fields):
             if s.get("party") == "external":
                 item["party"] = "external"
                 item["name"] = s.get("name") or ""
+            if "order" in s:
+                item["order"] = s["order"]
             out.append(item)
         return out
     except Exception:

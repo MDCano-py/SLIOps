@@ -8,6 +8,11 @@ from app.core.records import audit, load, save
 
 
 def escalate_due(db, policy=None):
+    from app.domains.delegation import expire_due
+    from app.domains.external_signing import expire_invitations
+
+    expire_due(db)
+    expire_invitations(db)
     policy = policy or Policy()
     with db.tx() as q:
         ids = [r['id'] for r in q.all("SELECT id FROM records WHERE kind='workflow_run' AND state='submitted'")]

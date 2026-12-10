@@ -202,13 +202,18 @@ def register(api, ctx):
         with db.tx() as q:
             u = ctx.actor(q, req)
             need(is_admin(u), "Administrator required")
-            run, locations, _ = mx_inventory(q)
+            from app.maintainx import sync_status
+
+            run, locations, _assets, work_orders = mx_inventory(q)
             mapped = {
                 str(json.loads(x["external_ids"]).get("MaintainX", ""))
                 for x in q.all("SELECT external_ids FROM locations WHERE active=1")
             }
+            status = sync_status(q)
             return {
                 "snapshot": run,
+                "sync_status": status,
+                "work_order_count": len(work_orders),
                 "locations": [
                     {
                         "id": mx_id,

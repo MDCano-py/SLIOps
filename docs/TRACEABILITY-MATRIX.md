@@ -29,7 +29,7 @@ Automated tests are evidence for the behaviour they exercise. They are not produ
 | CR-006b | New notice shown inside an open editor without losing work | Corrective | `views.inlineNotices`, `main.sync` | Browser › inline notice | Implemented |
 | CR-007 | Handover editable and autosaved until submit; latest day/night visible to supervisors | CONFIRMED | `forms.Autosaver`, `views.latestHandovers` | Browser › handover autosave; core › test_schedule_handover | Implemented |
 | CR-007a | Incoming handover acknowledgement by receiving operator during a later shift | MERGE / Corrective | `POST /api/operations/handovers/{id}/ack`, `handover_ack` | merged › Handovers (2); Browser › incoming acknowledgement | Implemented |
-| CR-007b | Handover prefill from operational context | CONFIRMED | — | — | Deferred (U-09) |
+| CR-007b | Handover prefill from operational context | CONFIRMED | `control_room.handover_prefill` (shift logs, notes, SOP, tasks, calendar, MaintainX WOs, provenance) | final_operational › test_prefill_filters_sites; operational_parity › MaintainXWorkOrders | Implemented (live MX credentials deferred) |
 | CR-008 | Tasks with multiple assignees, ETA and progress | CONFIRMED | `validate_board`, `/api/tasks/{id}/progress` | findings › test_cannot_progress_unpublished_task | Implemented |
 | CR-009 | One schedule and Job Board; awarded coverage updates the assignment | CONFIRMED | `scheduling.coverage/apply/award` | core › test_coverage_award | Implemented |
 | CR-009a | Any employee may apply on the Job Board, subject to approval and eligibility | COMPARE / MERGE | `apply` (policy `coverage_applicant_roles`), award requires operator role | core › test_coverage_award | Implemented (policy U-03) |
@@ -43,13 +43,15 @@ Automated tests are evidence for the behaviour they exercise. They are not produ
 | CR-010b | Shift continuity: incoming operator sees recent history at their site | MERGE | Look-back `SLIOPS_SITE_HISTORY_LOOKBACK_HOURS` | merged › ShiftContinuity | Implemented (window U-01) |
 | CR-011 | Working Board, MOCs, SOPs, known issues, lessons learned, important dates | CONFIRMED | Board kinds, SOP acknowledgement | Browser navigation; core | Implemented (detailed boards partial) |
 | CR-012 | MaintainX discovery, approved site crosswalk, inherited equipment picker | MERGE / Corrective | `maintainx.py`, `/api/operations/assets/{loc}`, `/api/integrations/maintainx`, `manage maintainx-sync` | merged › MaintainX (4); Browser › asset picker and discovery | Implemented (live API not called, U-11) |
+| CR-012a | MaintainX work-order sync, freshness and mapped prefill | MERGE | `RESOURCES+=workOrders`, `mapped_work_orders`, `mx_sync_status` | operational_parity › MaintainXWorkOrders | Implemented (live credentials deferred) |
+| WF-003 | Temporary workflow delegation with expiry, overlap rejection and revocation | MERGE | `domains/delegation.py`, workflow assignee resolution | operational_parity › Delegation | Implemented |
 | WF-001 | Vendor sections 1&5, 2, 3, 4; reviewer then AP | CONFIRMED | `vendors.py` | core › test_vendor_sections | Implemented |
 | WF-001a | Structured vendor fields from the original intake | MERGE / Corrective | `vendor_fields.py` (schema_version 2) | findings › test_vendor_structured_fields_validated_on_submit; Browser › vendor autosave | Implemented |
 | WF-001b | Independent section versions: contributors don't conflict | MERGE / COMPARE | `section_version` per section, row lock | findings › test_vendor_contributors_edit_different_sections_without_conflict; merged › PostgresVendorConcurrency | Implemented |
 | WF-001c | Four distinct contributors; reviewer ≠ AP; approvers don't contribute | CONFIRMED | `SLIOPS_VENDOR_DISTINCT_CONTRIBUTORS=4` | findings › test_vendor_workflow_policy | Implemented |
 | WF-001d | Section-level redaction; tax ID restricted to AP | Corrective / COMPARE | `authorization.present` | findings › test_vendor_sections_are_redacted_per_contributor, test_tax_id_restricted_to_ap | Implemented |
 | WF-001e | Vendor section autosave | REVIEW | `views.vendorView` + `Autosaver` | findings › test_vendor_autosave_skips_unchanged_values; Browser | Implemented |
-| WF-002 | Jordan inventory for discovery; Business Central for eligibility | CONFIRMED | `erp_status: unverified` placeholder | — | Deferred (U-12) |
+| WF-002 | Jordan inventory for discovery; Business Central for eligibility | CONFIRMED | registry + `/api/vendors/bc-lookup` observation adapter (`business_central.py`); no auto-activation | operational_parity › BusinessCentralLookup; completion › registry/erp-evidence | Implemented (live BC credentials deferred, U-12) |
 | DOC-001 | Actual PDFs, multiple identity-bound signatures, drawn or saved signature, time stamp | CONFIRMED | `documents.py`, `pdfs.py` | core › test_pdf_multi_signature | Implemented (legal acceptance U-14) |
 | DOC-001a | Every historical PDF revision retrievable | REVIEW | `/api/documents/{id}/revisions`, `?revision=` | findings › test_document_revisions_are_retrievable | Implemented |
 | DOC-001b | Documents visible to participants and High Admin only | Corrective | `can_read` | merged › test_documents_visible_to_participants_only | Implemented (Legal-wide access U-05) |
@@ -61,7 +63,9 @@ Automated tests are evidence for the behaviour they exercise. They are not produ
 | IAM-002 | Named managers; vendor isolation; Appgate boundary | CONFIRMED | Enrollment via Administration | — | Deferred to staging configuration |
 | UI-001 | SLIOps logo; Modern Light, Dark and Classic Microsoft themes | CONFIRMED | `style.css`, `/api/preferences` | Browser › three appearance modes; core › test_theme_and_form | Implemented |
 | LOG-001 | Logistics independent and disabled | CONFIRMED / MERGE | `logistics_enabled: false`; no dependency | — | Implemented (feature deferred) |
-| FORM-001 | BOL, JSA Full/Lite and Safe Work Permit only from approved forms | CONFIRMED | `PENDING_FORMS`; `SOURCE-FORM-INVENTORY.md` | core › test_theme_and_form (rejection) | Deferred (U-13) |
+| FORM-001 | BOL, JSA Full/Lite and Safe Work Permit only from approved forms | CONFIRMED | `safety_forms.py`, recovered packages in `app/safety_definitions/`, import-recovered drafts | safety_forms; operational_parity › RecoveredSafety | Implemented (HSE publication gate remains, U-13) |
+| DOC-002 | External NDA/MSA signing lifecycle | CONFIRMED | `external_signing.py` invite/OTP/session/remind/revoke/expire/evidence | external_signing; operational_parity › ExternalLifecycle | Implemented (boundary gated) |
+| REC-004 | Native historical migration dry-run/apply with reconciliation | MERGE | `domains/migration.py`, `migration_batches`/`migration_rows` | operational_parity › NativeMigration | Implemented (approved export deferred) |
 | FORM-002 | Request forms autosave drafts | Corrective | `forms.attachForms` (kind form) | findings › test_idempotent_create | Implemented |
 
 ## Engineering requirements
@@ -69,7 +73,7 @@ Automated tests are evidence for the behaviour they exercise. They are not produ
 | ID | Requirement | Source | Implementation | Evidence | Status |
 |---|---|---|---|---|---|
 | ENG-01 | Shared core plus domain modules | MERGE (2.1) | `app/core`, `app/domains` | All suites | Implemented |
-| ENG-02 | Versioned, forward-only migrations; in-place upgrade from 2.0, 2.1 and Corrective | MERGE | `core/schema.py` (migrations 1–3) | migration › 2 tests, both engines | Implemented |
+| ENG-02 | Versioned, forward-only migrations; in-place upgrade from 2.0, 2.1 and Corrective | MERGE | `core/schema.py` (migrations 1–5) | migration › 3 tests (SQLite; PG when URL set) | Implemented |
 | ENG-03 | PostgreSQL connection pool and row-level locking (no global lock) | MERGE (2.1) | `core/db.py` | findings › PostgresConcurrency (4) | Implemented |
 | ENG-04 | Notification outbox written with the business change | MERGE (2.1) | `core/notifications.notify` | findings › Notifications (3) | Implemented |
 | ENG-05 | Delivery happens outside database transactions, with leases and retry | COMPARE / MERGE | `deliver_batch` claim → send → record | merged › test_delivery_runs_outside_database_transactions, test_expired_claim_is_retried | Implemented |

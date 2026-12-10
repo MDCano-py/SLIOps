@@ -10,14 +10,14 @@ Baseline: exact source from SLIOps-Core-Requirements-Corrective.zip; latest bund
 | SCH-01/02 | Operator schedule, Job Board, mixed row CSV/XLSX, nonoperator duties | Real workbook/matrix adapter, driver/qualification, corrections and acceptance |
 | WF-01/02 | Builder/runtime modes, admin recovery, manual/deadline escalation | Temporary delegation, scope/expiry/revocation, eligibility, absence and complete escalation policies |
 | VEN-01/02 | Structured independent section revisions, manual registry/ERP evidence | Registry import/BC adapter, actual routing and verification; no false activation |
-| FORM-01 | BOL/JSA/SWP disabled; field inventory | Build complete schema/lifecycle/PDF for all 4; recover approved artifacts and HSE acceptance |
-| DOC-01 | Internal PDF preparation and multi-signature | Exact agreement routing and Legal acceptance |
-| DOC-02 | External invite/OTP signing not implemented | Complete secure external signer lifecycle, evidence, approved boundary |
-| REC-01/AUD | Shared revisions/export/audit; handover and structured-form renderer | Exact approved version-specific layouts, history integrity and permissions, retained legal bytes |
-| REC-02 | Restricted archive import, source hashes, batch tool | Native mappings, binary migration, preview/reconciliation, actual approved export |
-| INT-01 | Read-only MaintainX discovery/timer | Live API/work-order sync and mappings, actual credentials |
-| INT-02 | In-app/outbox and delivery adapters | Approved external delivery and failure monitoring, Graph if approved |
-| DATA-01/02 | Search, decision/outcome, feedback, integration health, event receipts, basic supervisor report | Scoped consumers, complete reports, performance and data quality |
+| FORM-01 | Versioned BOL/JSA Full/Lite/SWP engines + recovered WOS draft packages | HSE/transport approval before publish; live activation |
+| DOC-01 | Internal PDF preparation and multi-signature with optional signing order | Exact agreement routing and Legal acceptance |
+| DOC-02 | External invite/OTP/remind/revoke/expire/evidence lifecycle implemented; boundary gated | Legal/Cyber acceptance and channel before `SLIOPS_EXTERNAL_SIGNING` |
+| REC-01/AUD | Shared revisions/export/audit; handover and structured-form renderer | Exact approved version-specific layouts pending HSE artifacts |
+| REC-02 | Legacy archive + native migration dry-run/apply with batch reconciliation | Approved export credentials and change references |
+| INT-01 | MaintainX locations/assets/workOrders sync status + mapped WO prefill | Live MaintainX credentials and org acceptance |
+| INT-02 | In-app/outbox and delivery adapters; external delivery queue | Approved external delivery and failure monitoring, Graph if approved |
+| DATA-01/02 | Search, decision/outcome, feedback, integration health; expanded supervisor report | Scoped consumers, performance and data quality |
 | Release | Docs and guarded grants/rollback | Repeatable pinned tests, staging validation, real approvals |
 
 For each completed workstream append: date | requirement ID | commit | implementation paths | test names/results (with environment) | acceptance evidence reference | remaining external input/owner. Keep private evidence outside repository. Do not change scope or mark done just to reach 100%.
@@ -36,3 +36,22 @@ Commit: `a0a730b`. Paths: `app/domains/safety_forms.py`, `app/domains/external_s
 Tests on Python 3.12, SQLite, no PostgreSQL URL set: `tests.test_safety_forms` (4) and `tests.test_external_signing` (4) passed. Full `tests/test_*.py` discovery: 121 tests, 115 passed, 6 skipped. Five skips are PostgreSQL-only. One skip is the Poppler preview test because `pdftoppm` is not installed on this machine. Chromium was not run in this session.
 
 Remaining external input: HSE/transport must supply the approved BOL, JSA Full, JSA Lite, and Safe Work Permit definitions and approval references before those forms are published. Legal and Cyber must accept the external signer boundary, identity evidence, and email channel before `SLIOPS_EXTERNAL_SIGNING` is turned on. No live SMTP delivery was claimed.
+
+### 2026-12-10 — Operational parity recovery (Workstreams 1–4)
+
+Preserved FORM-01/DOC-02 engines. Recovered and adapted remaining operational paths from the reviewed legacy reference without inheriting Git history, secrets or deployment config.
+
+- FORM-01 recovered packages: `app/safety_definitions/` (BOL, JSA Lite, JSA Full draft from SWP Section 1, SWP) plus activity/chemical/container/destination libraries (`SOURCE_SHA256=e9984565…`). `POST /api/safety-forms/schemas/import-recovered` imports drafts; `recovered-inventory` remains unpublishable; recovered-wos-index publishes only with an approval reference.
+- DOC-02 gaps closed: ordered multi-signer fields, invite list, remind (token rotation), expire worker hook, evidence retrieval. Activation still gated.
+- INT-01: MaintainX `workOrders` resource, `mx_sync_status`, mapped work-order crosswalk, handover prefill provenance including MaintainX freshness.
+- WF temporary delegation: create/list/revoke/expire, overlap rejection, assignee resolution in workflow runtime, UI actions.
+- VEN/BC: read-only Business Central adapter + `/api/vendors/bc-lookup` observations (`bc_observations`); never auto-activates vendors.
+- REC-02: `/api/admin/migration/native` dry-run/apply with `migration_batches` / `migration_rows`.
+- Supervisor report: day/night counts, site/shift filters, pending SOP acknowledgements, operational exceptions.
+- Acknowledgements: existing notice/SOP/handover paths preserved; prefill validation accepts MaintainX provenance without dropping revision-specific receipts.
+
+Schema migration 5 applied for `mx_sync_status`, `bc_observations`, `migration_*`.
+
+Tests on Python 3.12 / SQLite (no `SLIOPS_TEST_DATABASE_URL`): `tests.test_operational_parity` (7), prior safety/external suites, and full `tests/test_*.py` discovery: **128 tests, 122 passed, 6 skipped**. Skips: 5 PostgreSQL-only (local Postgres service running but disposable `sliops_test` credentials not configured in this session), 1 Poppler preview (`pdftoppm` absent). Chromium browser suite not re-run in this wave.
+
+Remaining external input: disposable Postgres test role URL + `SLIOPS_ALLOW_TEST_SCHEMA_RESET=1`; Poppler; Chromium for browser acceptance; live MaintainX/BC credentials; HSE/Legal/Cyber activation approvals. Logistics remains disabled. Production untouched.

@@ -12,7 +12,7 @@ from app.core.db import digest, now
 from app.core.notifications import notify
 from app.core.records import audit, load, save, unpack
 from app.core.validation import fail, integer, need, revision_of, text, timestamp
-from app.maintainx import mapped_assets
+from app.maintainx import mapped_assets, mapped_work_orders
 
 
 # ------------------------------------------------------------------ validators
@@ -53,15 +53,19 @@ def validate_handover(ctx, q, u, p, state, old):
     for value in p["sections"].values():
         text(value, "Section", 12000, False)
     structured = [
-        ("work_orders", {"wo_number", "description", "maintainx_wo_id"}),
-        ("unit_conditions", {"unit_name", "fluffed", "oberlin", "bypasses", "notes"}),
+        (
+            "work_orders",
+            {"wo_number", "description", "maintainx_wo_id"},
+            {"source", "status", "retrieved_at", "snapshot", "freshness", "source_id"},
+        ),
+        ("unit_conditions", {"unit_name", "fluffed", "oberlin", "bypasses", "notes"}, set()),
     ]
-    for key, fields in structured:
+    for key, required_fields, optional_fields in structured:
         need(isinstance(p.get(key), list) and len(p[key]) <= 100, "Invalid structured rows")
         for row in p[key]:
-            need(isinstance(row, dict) and set(row) <= fields, "Invalid row")
+            need(isinstance(row, dict) and required_fields <= set(row) <= (required_fields | optional_fields), "Invalid row")
             for value in row.values():
-                text(value, "Row value", 2000, False)
+                text(value if value is not None else "", "Row value", 2000, False)
     if old and "prefill_sources" in old["payload"]:
         p["prefill_sources"] = old["payload"]["prefill_sources"]
     elif "prefill_sources" in p:
@@ -72,7 +76,10 @@ def validate_handover(ctx, q, u, p, state, old):
                 isinstance(source, dict) and source.get("section") in HANDOVER and type(source.get("revision")) is int,
                 "Invalid source reference",
             )
-            r = ctx.get(q, source.get("id"), u)
+            sid = source.get("id")
+            if isinstance(sid, str) and sid.startswith("maintainx:"):
+                continue
+            r = ctx.get(q, sid, u)
             row = q.one("SELECT snapshot,sha256 FROM revisions WHERE id=? AND revision=?", (r["id"], source["revision"]))
             need(row, "Prefill source revision missing")
             snap = json.loads(row["snapshot"])
@@ -243,20 +250,36 @@ def register(api, ctx):
             sections = {key: "" for key in HANDOVER}
             sources = []
             work_orders = []
+            unit_conditions = []
             start, end = shift["payload"]["start"], shift["payload"]["end"]
+            retrieved_at = now()
+            # Supervisors without a personal assignment still scope to the selected shift's sites.
+            if not sites:
+                sites = {loc for a in shift["payload"]["assignments"] for loc in a["locations"]}
             sections["Departing / incoming operators"] = "Scheduled: " + ", ".join(
                 a["email"] for a in shift["payload"]["assignments"]
             )
-            sources.append({"id": shift_id, "revision": shift["revision"], "section": "Departing / incoming operators"})
+            sources.append(
+                {
+                    "id": shift_id,
+                    "revision": shift["revision"],
+                    "section": "Departing / incoming operators",
+                    "source_updated": shift["updated"],
+                    "retrieved_at": retrieved_at,
+                    "freshness": "ok",
+                }
+            )
             note_map = {
                 "MOC": "MOCs",
                 "Short-term ACT": "Short-term ACT",
                 "Long-term ACT": "Long-term ACT",
                 "Mandatory notice": "Important information",
                 "Known issue": "Important information",
+                "Lessons learned": "Important information",
+                "Operational note": "Important information",
             }
             for row in q.all(
-                "SELECT * FROM records WHERE kind IN ('shift_log','note','working','calendar','task') AND state IN ('submitted','published') ORDER BY updated DESC,id DESC LIMIT 2000"
+                "SELECT * FROM records WHERE kind IN ('shift_log','note','working','calendar','task','sop') AND state IN ('submitted','published') ORDER BY updated DESC,id DESC LIMIT 2000"
             ):
                 if len(sources) >= 301:
                     break
@@ -278,10 +301,32 @@ def register(api, ctx):
                     }.get(p.get("category"), "General notes")
                     value = p.get("summary", r["title"]) + ": " + p.get("details", "")
                     if p.get("category") == "Work Order" and len(work_orders) < 100:
-                        work_orders.append({"wo_number": "", "description": value[:1800], "maintainx_wo_id": ""})
+                        work_orders.append(
+                            {
+                                "wo_number": p.get("wo_number") or "",
+                                "description": value[:1800],
+                                "maintainx_wo_id": p.get("maintainx_wo_id") or "",
+                                "source": "shift_log",
+                                "source_id": r["id"],
+                                "retrieved_at": retrieved_at,
+                            }
+                        )
+                    if p.get("category") == "Maintenance" and "unit" in (p.get("summary") or "").casefold():
+                        unit_conditions.append(
+                            {
+                                "unit_name": (p.get("summary") or r["title"])[:200],
+                                "fluffed": "",
+                                "oberlin": "",
+                                "bypasses": "",
+                                "notes": (p.get("details") or "")[:1000],
+                            }
+                        )
                 elif r["kind"] == "note":
                     section = note_map.get(p.get("type"), "Important information")
                     value = r["title"] + ": " + p.get("body", "")
+                elif r["kind"] == "sop":
+                    section = "Important information"
+                    value = "Published SOP: " + r["title"]
                 else:
                     section = "Upcoming activities" if r["kind"] == "calendar" else "Active non-routine items"
                     value = r["title"] + ": " + p.get("body", "")
@@ -289,13 +334,50 @@ def register(api, ctx):
                 if len(sections[section]) + len(line) + 1 > 11000:
                     continue
                 sections[section] += ("\n" if sections[section] else "") + line
-                sources.append({"id": r["id"], "revision": r["revision"], "section": section})
+                sources.append(
+                    {
+                        "id": r["id"],
+                        "revision": r["revision"],
+                        "section": section,
+                        "source_updated": r["updated"],
+                        "retrieved_at": retrieved_at,
+                        "freshness": "ok",
+                    }
+                )
+            mx = mapped_work_orders(q, sites)
+            for row in mx["work_orders"]:
+                if len(work_orders) >= 100:
+                    break
+                work_orders.append(
+                    {
+                        "wo_number": row["wo_number"],
+                        "description": row["description"],
+                        "maintainx_wo_id": row["maintainx_wo_id"],
+                        "source": "MaintainX",
+                        "status": row.get("status") or "",
+                        "retrieved_at": retrieved_at,
+                        "snapshot": mx["snapshot"],
+                        "freshness": mx["freshness"],
+                    }
+                )
+            if mx["snapshot"]:
+                sources.append(
+                    {
+                        "id": "maintainx:" + (mx["snapshot"] or "none"),
+                        "revision": 0,
+                        "section": "Active non-routine items",
+                        "source_updated": mx["snapshot"],
+                        "retrieved_at": retrieved_at,
+                        "freshness": mx["freshness"],
+                    }
+                )
             return {
                 "shift_id": shift_id,
                 "sections": sections,
                 "work_orders": work_orders,
-                "unit_conditions": [],
+                "unit_conditions": unit_conditions[:100],
                 "prefill_sources": sources,
+                "retrieved_at": retrieved_at,
             }
 
     @api.get("/api/operations/handover-acks")

@@ -511,6 +511,70 @@ def register(api, ctx):
                 rows = q.all("SELECT * FROM form_schemas WHERE status='published' ORDER BY form_key, version DESC")
             return {"items": [_present_schema(row) for row in rows]}
 
+    @api.get("/api/safety-forms/libraries")
+    def libraries(req: Request):
+        with db.tx() as q:
+            ctx.actor(q, req)
+            from app.safety_definitions import SOURCE_SHA256, library
+
+            return {
+                "source_sha256": SOURCE_SHA256,
+                "activities": library("jsa_activity_library.json"),
+                "presets": library("jsa_presets.json"),
+                "bol_chemicals": library("bol_chemicals.json"),
+                "bol_containers": library("bol_containers.json"),
+                "bol_destinations": library("bol_destinations.json"),
+                "activation": "libraries are recoverable reference content; form publication still requires an approval reference",
+            }
+
+    @api.post("/api/safety-forms/schemas/import-recovered")
+    def import_recovered(req: Request, b: dict | None = None):
+        """Import recovered WOS draft definitions. They remain drafts until an approval reference is recorded."""
+        from app.safety_definitions import recovered_definitions
+
+        with db.tx(True) as q:
+            user = admin(q, req)
+            held = claim(q, req, user["email"], "safety.recovered", b or {})
+            if held.replay:
+                return held.replay
+            imported = []
+            for package in recovered_definitions():
+                gaps = contract_gaps(package["definition"])
+                need(not gaps, f"{package['form_key']} recovered definition failed contract: " + "; ".join(gaps))
+                definition = _normalize(package["definition"])
+                key = definition["form_key"]
+                q.lock(f"form-schema:{key}")
+                version = q.one("SELECT COALESCE(MAX(version),0) AS v FROM form_schemas WHERE form_key=?", (key,))["v"] + 1
+                sid = uid()
+                at = now()
+                q.execute(
+                    "INSERT INTO form_schemas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        sid,
+                        key,
+                        version,
+                        "draft",
+                        definition["title"],
+                        encode(definition),
+                        package["source_label"],
+                        digest(definition),
+                        None,
+                        user["email"],
+                        at,
+                        None,
+                        None,
+                    ),
+                )
+                audit(
+                    q,
+                    user["email"],
+                    "safety_schema.import_recovered",
+                    sid,
+                    {"form_key": key, "version": version, "source_label": package["source_label"], "filename": package["filename"]},
+                )
+                imported.append(_present_schema(q.one("SELECT * FROM form_schemas WHERE id=?", (sid,))))
+            return held.done({"items": imported, "note": "Draft only. Publication requires an HSE or transport approval reference."})
+
     @api.post("/api/safety-forms/schemas")
     def import_schema(req: Request, b: dict):
         with db.tx(True) as q:
@@ -573,8 +637,10 @@ def register(api, ctx):
             row, _definition = _load_schema(q, sid)
             need(row["status"] == "draft", "Only a draft definition can be published")
             need(
-                row["source_label"] != "recovered-inventory", "Recovered field inventory cannot be published as an approved form"
+                row["source_label"] not in {"recovered-inventory"},
+                "Recovered field inventory cannot be published as an approved form",
             )
+            # recovered-wos-index drafts may publish only with an explicit HSE/transport approval reference.
             q.lock(f"form-schema:{row['form_key']}")
             at = now()
             q.execute(

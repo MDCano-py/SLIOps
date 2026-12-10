@@ -1,0 +1,76 @@
+{
+  "form_key": "bol",
+  "title": "Bill of Lading (recovered draft)",
+  "variant": "full",
+  "provenance": {
+    "source_path": "sliops_master/index.html BOL form",
+    "source_sha256": "e99845659ffa40bf73aaa6347eb4de326127f3945b143896928996f074adc9d9",
+    "status": "recovered_draft_not_hse_approved"
+  },
+  "sections": [
+    {
+      "key": "shipment",
+      "title": "Shipment Information",
+      "fields": [
+        {"key": "employee", "label": "Employee / Driver Name", "type": "text", "required": true, "semantic": "driver"},
+        {"key": "shipment_date", "label": "Date of Shipment", "type": "date", "required": true, "semantic": "shipment_date"},
+        {"key": "truck", "label": "Truck Number", "type": "text", "required": false, "semantic": "truck"},
+        {"key": "trailer", "label": "Trailer Number", "type": "text", "required": false, "semantic": "trailer"},
+        {"key": "emergency_response", "label": "Emergency Response — Chemtrec", "type": "text", "required": false, "semantic": "emergency_response"}
+      ]
+    },
+    {
+      "key": "ship_from",
+      "title": "Ship From",
+      "fields": [
+        {"key": "from_company", "label": "Company", "type": "text", "required": true, "semantic": "shipper"},
+        {"key": "from_dot", "label": "US DOT Hazmat Reg No.", "type": "text", "required": false, "semantic": "shipper_dot"},
+        {"key": "from_addr", "label": "Address", "type": "long", "required": false, "semantic": "shipper_address"}
+      ]
+    },
+    {
+      "key": "ship_to",
+      "title": "Ship To",
+      "fields": [
+        {"key": "consignee_name", "label": "Name / Company", "type": "text", "required": true, "semantic": "consignee"},
+        {"key": "consignee_addr", "label": "Street Address", "type": "text", "required": false, "semantic": "consignee_address"},
+        {"key": "consignee_city", "label": "City", "type": "text", "required": true, "semantic": "consignee_city"},
+        {"key": "consignee_state", "label": "State", "type": "text", "required": false, "semantic": "consignee_state"},
+        {"key": "consignee_zip", "label": "Zip Code", "type": "text", "required": false, "semantic": "consignee_zip"},
+        {"key": "carrier_name", "label": "Carrier", "type": "text", "required": true, "semantic": "carrier"}
+      ]
+    },
+    {
+      "key": "materials",
+      "title": "Material / Container Lines",
+      "repeat": {
+        "min": 1,
+        "max": 10,
+        "columns": [
+          {"key": "description", "label": "Description / Chemical", "type": "text", "required": true, "semantic": "description"},
+          {"key": "quantity", "label": "Quantity / Gallons", "type": "number", "required": true, "semantic": "quantity"},
+          {"key": "unit", "label": "Unit", "type": "text", "required": true, "semantic": "unit"},
+          {"key": "container", "label": "Container", "type": "text", "required": true, "semantic": "container"},
+          {"key": "regulated", "label": "Regulated / Hazmat", "type": "yes_no", "required": true, "semantic": "regulated"}
+        ]
+      }
+    },
+    {
+      "key": "hazmat",
+      "title": "Regulated Material Identification",
+      "when": null,
+      "fields": [
+        {"key": "un_number", "label": "UN Number", "type": "text", "required": false, "semantic": "un_number"},
+        {"key": "proper_shipping_name", "label": "Proper Shipping Name", "type": "long", "required": false, "semantic": "proper_shipping_name"},
+        {"key": "notes", "label": "Notes", "type": "long", "required": false, "semantic": "notes"}
+      ]
+    }
+  ],
+  "signatures": [
+    {"role": "preparer", "label": "Preparer / Shipper", "required": true, "eligible_roles": []},
+    {"role": "driver", "label": "Driver", "required": false, "eligible_roles": []}
+  ],
+  "approvals": [
+    {"role": "transport_review", "label": "Transport review", "required": true, "eligible_roles": ["supervisor", "admin", "high_admin"]}
+  ]
+}

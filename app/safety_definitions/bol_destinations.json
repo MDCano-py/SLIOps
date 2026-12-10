@@ -1,0 +1,44 @@
+[
+  {
+    "label": "Eunice, NM",
+    "city": "Eunice",
+    "state": "NM",
+    "zip": "88231"
+  },
+  {
+    "label": "Garden City, TX",
+    "city": "Garden City",
+    "state": "TX",
+    "zip": "79739"
+  },
+  {
+    "label": "Hobbs, NM",
+    "city": "Hobbs",
+    "state": "NM",
+    "zip": "88240"
+  },
+  {
+    "label": "Jal, NM",
+    "city": "Jal",
+    "state": "NM",
+    "zip": "88252"
+  },
+  {
+    "label": "Lenorah, TX",
+    "city": "Lenorah",
+    "state": "TX",
+    "zip": "79749"
+  },
+  {
+    "label": "Odessa, TX",
+    "city": "Odessa",
+    "state": "TX",
+    "zip": "79760"
+  },
+  {
+    "label": "Pecos, TX",
+    "city": "Pecos",
+    "state": "TX",
+    "zip": "79772"
+  }
+]

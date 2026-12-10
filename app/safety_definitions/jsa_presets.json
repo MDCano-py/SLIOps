@@ -1,0 +1,85 @@
+[
+  {
+    "id": "daily_ops",
+    "name": "Daily Operations",
+    "activities": [
+      "driving_to_site",
+      "atmos_test",
+      "inspect_pumps",
+      "check_gauges",
+      "read_analyzer",
+      "collect_data",
+      "sparge_clean",
+      "clean_spills"
+    ]
+  },
+  {
+    "id": "chem_receipt",
+    "name": "Chemical Receipt",
+    "activities": [
+      "driving_to_site",
+      "connect_tote",
+      "transfer_chems",
+      "disconnect_lines",
+      "chem_delivery"
+    ]
+  },
+  {
+    "id": "h2s_pm",
+    "name": "H2S Analyzer PM",
+    "activities": [
+      "driving_to_site",
+      "atmos_test",
+      "calibrate_transmitter"
+    ]
+  },
+  {
+    "id": "area_monitor_pm",
+    "name": "Area Monitor PM",
+    "activities": [
+      "driving_to_site",
+      "atmos_test",
+      "calibrate_transmitter"
+    ]
+  },
+  {
+    "id": "oberlin_pm_preset",
+    "name": "Oberlin PM",
+    "activities": [
+      "driving_to_site",
+      "atmos_test",
+      "oberlin_pm",
+      "clean_spills"
+    ]
+  },
+  {
+    "id": "bin_swap_preset",
+    "name": "Bin Swap",
+    "activities": [
+      "driving_to_site",
+      "bin_swap",
+      "clean_spills"
+    ]
+  },
+  {
+    "id": "rotating_pm",
+    "name": "Rotating Equipment PM",
+    "activities": [
+      "driving_to_site",
+      "atmos_test",
+      "inspect_pumps",
+      "oil_change"
+    ]
+  },
+  {
+    "id": "electrical_24v_troubleshoot",
+    "name": "24V Electrical Troubleshooting",
+    "activities": [
+      "driving_to_site",
+      "pull_24vdc_fuses",
+      "verify_continuity",
+      "connect_calibrator",
+      "simulate_signal"
+    ]
+  }
+]

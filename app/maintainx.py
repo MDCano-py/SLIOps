@@ -23,7 +23,8 @@ from app.core.records import audit
 from app.core.validation import fail
 
 BASE = "https://api.getmaintainx.com/v1/"
-RESOURCES = ("locations", "assets")
+# workOrders uses the MaintainX collection name; stored as kind "workOrders".
+RESOURCES = ("locations", "assets", "workOrders")
 RETRYABLE = (429, 502, 503, 504)
 MAX_PAGES = 500
 
@@ -90,29 +91,66 @@ def collect(db):
     headers = {"Authorization": "Bearer " + key, "Accept": "application/json"}
     if org != "default":
         headers["x-organization-id"] = org
-    with httpx.Client(headers=headers, timeout=30, follow_redirects=False) as client:
-        data = {k: fetch_resource(client, k) for k in RESOURCES}
-    if not data["locations"]:
-        raise RuntimeError("No locations returned; refusing to replace latest complete snapshot")
-    return persist(db, org, data)
+    try:
+        with httpx.Client(headers=headers, timeout=30, follow_redirects=False) as client:
+            data = {k: fetch_resource(client, k) for k in RESOURCES}
+        if not data["locations"]:
+            raise RuntimeError("No locations returned; refusing to replace latest complete snapshot")
+        return persist(db, org, data)
+    except Exception as exc:
+        record_sync_failure(db, str(exc))
+        raise
 
 
 def persist(db, org, data):
     run, at = uid(), now()
     with db.tx(True) as q:
         q.lock("maintainx-snapshot")
-        q.execute("INSERT INTO mx_runs VALUES (?,?,?,?,?)", (run, org, at, len(data["locations"]), len(data["assets"])))
+        for kind in RESOURCES:
+            data.setdefault(kind, [])
+        q.execute(
+            "INSERT INTO mx_runs VALUES (?,?,?,?,?)",
+            (run, org, at, len(data["locations"]), len(data["assets"])),
+        )
         for kind in RESOURCES:
             for row in data[kind]:
-                q.execute("INSERT INTO mx_entities VALUES (?,?,?,?,?)", (run, kind, str(row["id"]), encode(row), digest(row)))
+                q.execute(
+                    "INSERT INTO mx_entities VALUES (?,?,?,?,?)",
+                    (run, kind, str(row["id"]), encode(row), digest(row)),
+                )
+        # Freshness / failure visibility for operators (append-only via audit + mx_runs).
         audit(
             q,
             "integration:maintainx",
             "maintainx.snapshot",
             run,
-            {"org": org, "locations": len(data["locations"]), "assets": len(data["assets"])},
+            {
+                "org": org,
+                "locations": len(data["locations"]),
+                "assets": len(data["assets"]),
+                "workOrders": len(data["workOrders"]),
+                "captured_at": at,
+            },
         )
-    return {"run_id": run, "locations": len(data["locations"]), "assets": len(data["assets"])}
+        q.execute(
+            "INSERT INTO mx_sync_status(org_scope,captured_at,run_id,location_count,asset_count,work_order_count,status,detail) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                org,
+                at,
+                run,
+                len(data["locations"]),
+                len(data["assets"]),
+                len(data["workOrders"]),
+                "ok",
+                encode({"source": "maintainx", "resources": list(RESOURCES)}),
+            ),
+        )
+    return {
+        "run_id": run,
+        "locations": len(data["locations"]),
+        "assets": len(data["assets"]),
+        "workOrders": len(data["workOrders"]),
+    }
 
 
 def latest(q):
@@ -123,26 +161,42 @@ def latest(q):
 def inventory(q):
     run = latest(q)
     if not run:
-        return None, {}, {}
+        return None, {}, {}, {}
     items = {k: {} for k in RESOURCES}
     for row in q.all("SELECT * FROM mx_entities WHERE run_id=?", (run["id"],)):
         raw = json.loads(row["payload"])
         if digest(raw) != row["sha256"]:
             fail(500, "MaintainX snapshot integrity failure")
         items[row["kind"]][row["external_id"]] = raw
-    return run, items["locations"], items["assets"]
+    return run, items["locations"], items["assets"], items["workOrders"]
 
 
-def mapped_assets(q, location_id):
-    """Assets whose MaintainX location (directly, or via parent assets/locations) maps to ``location_id``."""
-    run, locs, assets = inventory(q)
-    if not run:
-        return {"snapshot": None, "assets": []}
+def record_sync_failure(db, error: str):
+    """Persist a failed sync attempt without inventing an empty successful snapshot."""
+    org = os.environ.get("MAINTAINX_ORG_ID", "default")
+    with db.tx(True) as q:
+        q.execute(
+            "INSERT INTO mx_sync_status(org_scope,captured_at,run_id,location_count,asset_count,work_order_count,status,detail) VALUES (?,?,?,?,?,?,?,?)",
+            (org, now(), None, 0, 0, 0, "failed", encode({"error": error[:500]})),
+        )
+        audit(q, "integration:maintainx", "maintainx.sync_failed", org, {"error": error[:200]})
+
+
+def _canonical_map(q):
     canonical = {}
     for loc in q.all("SELECT * FROM locations WHERE active=1"):
         mx_id = json.loads(loc["external_ids"]).get("MaintainX")
         if mx_id:
             canonical.setdefault(str(mx_id), set()).add(loc["id"])
+    return canonical
+
+
+def mapped_assets(q, location_id):
+    """Assets whose MaintainX location (directly, or via parent assets/locations) maps to ``location_id``."""
+    run, locs, assets, _work_orders = inventory(q)
+    if not run:
+        return {"snapshot": None, "assets": []}
+    canonical = _canonical_map(q)
 
     def resolve_location(mx_id):
         seen = set()
@@ -177,3 +231,63 @@ def mapped_assets(q, location_id):
             if resolve_asset(x) == location_id
         ],
     }
+
+
+def mapped_work_orders(q, location_ids: set[str]):
+    """Open work orders inherited by the approved MaintainX location crosswalk."""
+    run, locs, assets, work_orders = inventory(q)
+    if not run:
+        return {"snapshot": None, "freshness": "missing", "work_orders": []}
+    canonical = _canonical_map(q)
+
+    def resolve_location(mx_id):
+        seen = set()
+        while mx_id and mx_id not in seen:
+            seen.add(mx_id)
+            if mx_id in canonical:
+                return next(iter(canonical[mx_id])) if len(canonical[mx_id]) == 1 else None
+            mx_id = str(locs.get(mx_id, {}).get("parentId") or "")
+        return None
+
+    def resolve_asset_location(asset_id):
+        seen = set()
+        while asset_id and asset_id not in seen:
+            seen.add(asset_id)
+            a = assets.get(asset_id, {})
+            if a.get("locationId") is not None:
+                return resolve_location(str(a["locationId"]))
+            asset_id = str(a.get("parentId") or "")
+        return None
+
+    out = []
+    for wid, wo in work_orders.items():
+        status = str(wo.get("status") or wo.get("statusLabel") or "")
+        if status.lower() in ("canceled", "cancelled", "done", "completed", "closed"):
+            continue
+        site = None
+        if wo.get("locationId") is not None:
+            site = resolve_location(str(wo["locationId"]))
+        elif wo.get("assetId") is not None:
+            site = resolve_asset_location(str(wo["assetId"]))
+        if location_ids and site not in location_ids:
+            continue
+        out.append(
+            {
+                "wo_number": str(wo.get("sequentialId") or wo.get("number") or wid),
+                "description": str(wo.get("title") or wo.get("description") or "")[:1800],
+                "maintainx_wo_id": str(wid),
+                "status": status,
+                "location_id": site or "",
+                "source": "MaintainX",
+                "snapshot_id": run["id"],
+                "captured_at": run["captured_at"],
+            }
+        )
+        if len(out) >= 100:
+            break
+    return {"snapshot": run["captured_at"], "freshness": "ok", "work_orders": out}
+
+
+def sync_status(q):
+    row = q.one("SELECT * FROM mx_sync_status ORDER BY captured_at DESC, org_scope DESC LIMIT 1")
+    return row

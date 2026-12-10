@@ -142,8 +142,17 @@ def assigned(ctx, q, step):
 
 def enter_step(ctx, q, p, target):
     """Move a run to ``target`` (None = finished) and resolve its assignees."""
+    from app.domains.delegation import resolve_assignees
+
     p["current_step"] = target
-    p["current_assignees"] = [] if target is None else assigned(ctx, q, p["steps"][target])
+    if target is None:
+        p["current_assignees"] = []
+        p["delegation_trail"] = []
+    else:
+        principals = assigned(ctx, q, p["steps"][target])
+        emails, trail = resolve_assignees(q, principals)
+        p["current_assignees"] = emails
+        p["delegation_trail"] = trail
     p["step_responses"] = []  # Responses collected for an all-approvers step.
     set_step_deadline(p)
 

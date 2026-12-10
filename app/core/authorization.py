@@ -53,6 +53,8 @@ def can_read(user, record, q=None, lookback_hours: int = 0) -> bool:
         if state == "draft":
             return email == record["owner"] or can_manage(user)
         return participant or can_manage(user) or is_admin(user)
+    if kind == "delegation":
+        return participant or is_high_admin(user)
     if kind == "legacy_archive":
         return is_high_admin(user)
     if kind == "vendor_registry":

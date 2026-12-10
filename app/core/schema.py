@@ -375,4 +375,56 @@ def m4(q):
     _immutable(q, ("external_evidence",))
 
 
-MIGRATIONS = [(1, m1), (2, m2), (3, m3), (4, m4)]
+V5 = """
+CREATE TABLE IF NOT EXISTS mx_sync_status (
+    org_scope TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    run_id TEXT,
+    location_count INTEGER NOT NULL,
+    asset_count INTEGER NOT NULL,
+    work_order_count INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    PRIMARY KEY(org_scope, captured_at)
+);
+CREATE INDEX IF NOT EXISTS mx_sync_status_latest ON mx_sync_status(captured_at DESC);
+CREATE TABLE IF NOT EXISTS bc_observations (
+    id TEXT PRIMARY KEY,
+    vendor_key TEXT NOT NULL,
+    company_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bc_observations_vendor ON bc_observations(vendor_key, observed_at DESC);
+CREATE TABLE IF NOT EXISTS migration_batches (
+    id TEXT PRIMARY KEY,
+    change_reference TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS migration_rows (
+    batch_id TEXT NOT NULL REFERENCES migration_batches(id),
+    source_table TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    disposition TEXT NOT NULL,
+    native_id TEXT,
+    detail TEXT NOT NULL,
+    PRIMARY KEY(batch_id, source_table, source_id, source_sha256)
+)
+"""
+
+
+def m5(q):
+    _run(q, V5)
+    _immutable(q, ("bc_observations", "migration_batches", "migration_rows"))
+
+
+MIGRATIONS = [(1, m1), (2, m2), (3, m3), (4, m4), (5, m5)]

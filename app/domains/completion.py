@@ -27,36 +27,90 @@ def register(api, ctx):
     db = ctx.db
 
     @api.get('/api/operations/supervisor-report')
-    def supervisor_report(req: Request, days: int = 7):
+    def supervisor_report(req: Request, days: int = 7, location: str = '', shift_type: str = ''):
         need(1 <= days <= 31, 'Choose 1–31 days')
+        need(not shift_type or shift_type in ('Day', 'Night'), 'Choose Day or Night')
         with db.tx() as q:
             u = ctx.actor(q, req)
             need(can_manage(u), 'Supervisor required')
             ctx.opgate(q, u)
+            if location:
+                ctx.location(q, location)
             cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='milliseconds')
             t = now()
             rows = q.all("SELECT id,title,state,owner,revision,payload,updated FROM records WHERE kind='handover' AND state='submitted' AND updated>=? ORDER BY updated DESC LIMIT 501", (cutoff,))
             handovers = []
             import json
+            day_night = {'Day': 0, 'Night': 0}
             for row in rows[:500]:
                 payload = json.loads(row['payload'])
                 shift = load(q, payload.get('shift_id'))
                 if not shift:
                     continue
+                stype = shift['payload'].get('shift_type') or ''
+                if shift_type and stype != shift_type:
+                    continue
                 sites = {loc for a in shift['payload']['assignments'] if a['email'] == row['owner'] for loc in a['locations']}
                 if not sites:
                     sites = {loc for a in shift['payload']['assignments'] for loc in a['locations']}
+                if location and location not in sites:
+                    continue
+                if stype in day_night:
+                    day_night[stype] += 1
                 receivers = set()
                 for a in q.all("SELECT email,location_id FROM shift_assignments WHERE published=1 AND starts_at>=? AND starts_at<=? AND ends_at>?", (shift['payload']['end'], t, t)):
                     if a['location_id'] in sites and a['email'] != row['owner']:
                         receivers.add(a['email'])
                 receipts = q.all('SELECT email,at FROM handover_ack WHERE id=? AND revision=? ORDER BY email', (row['id'],row['revision']))
                 acknowledged = {a['email'] for a in receipts}
-                handovers.append({'id':row['id'], 'title':row['title'], 'revision':row['revision'], 'owner':row['owner'], 'current_receivers':sorted(receivers), 'pending_current_receivers':sorted(receivers-acknowledged), 'receipts':receipts})
+                handovers.append({
+                    'id': row['id'],
+                    'title': row['title'],
+                    'revision': row['revision'],
+                    'owner': row['owner'],
+                    'shift_type': stype,
+                    'sites': sorted(sites),
+                    'current_receivers': sorted(receivers),
+                    'pending_current_receivers': sorted(receivers - acknowledged),
+                    'receipts': receipts,
+                    'updated': row['updated'],
+                })
             notices = q.all("SELECT n.id,n.revision,r.title,n.email,n.acknowledged FROM notices n JOIN records r ON r.id=n.id AND r.revision=n.revision WHERE r.state='published' ORDER BY n.acknowledged,n.email LIMIT 1001")
+            pending_notices = [n for n in notices if not n['acknowledged']]
+            sop_pending = []
+            for row in q.all("SELECT id,title,revision,audience,payload FROM records WHERE kind='sop' AND state='published' ORDER BY updated DESC LIMIT 201"):
+                audience = json.loads(row['audience'])
+                acked = {a['email'] for a in q.all('SELECT email FROM sop_ack WHERE id=? AND revision=?', (row['id'], row['revision']))}
+                for email in audience:
+                    if email not in acked:
+                        sop_pending.append({'id': row['id'], 'revision': row['revision'], 'title': row['title'], 'email': email})
+                        if len(sop_pending) >= 1000:
+                            break
+                if len(sop_pending) >= 1000:
+                    break
             tasks = q.all("SELECT id,title,payload FROM records WHERE kind='task' AND state='submitted' ORDER BY updated DESC LIMIT 1001")
             overdue = [{'id':r['id'],'title':r['title'],'due':p['due']} for r in tasks[:1000] if (p:=json.loads(r['payload'])).get('due') and p['due'] < t]
-            return {'as_of':t,'days':days,'handovers':handovers,'notices':notices[:1000],'overdue_tasks':overdue,'truncated':len(rows)>500 or len(notices)>1000 or len(tasks)>1000}
+            exceptions = []
+            for row in q.all("SELECT id,title,payload,updated FROM records WHERE kind='shift_log' AND state='submitted' AND updated>=? ORDER BY updated DESC LIMIT 501", (cutoff,)):
+                p = json.loads(row['payload'])
+                if location and p.get('location') != location:
+                    continue
+                if p.get('priority') in ('High', 'Critical') or p.get('category') in ('Safety', 'Ops Preventable', 'Non-Prev SD'):
+                    exceptions.append({'id': row['id'], 'title': row['title'], 'priority': p.get('priority'), 'category': p.get('category'), 'location': p.get('location'), 'updated': row['updated']})
+            return {
+                'as_of': t,
+                'days': days,
+                'location': location or None,
+                'shift_type': shift_type or None,
+                'handovers': handovers,
+                'handover_by_shift_type': day_night,
+                'notices': notices[:1000],
+                'pending_notice_acknowledgements': pending_notices[:1000],
+                'pending_sop_acknowledgements': sop_pending[:1000],
+                'overdue_tasks': overdue,
+                'operational_exceptions': exceptions[:500],
+                'truncated': len(rows) > 500 or len(notices) > 1000 or len(tasks) > 1000 or len(sop_pending) > 1000,
+            }
 
     @api.post('/api/schedule/duties')
     def duty(req: Request, b: dict):
@@ -210,6 +264,23 @@ def register(api, ctx):
             out=save(q,u['email'],'vendor',r['title'],p,r['audience'],r['state'],r)
             audit(q,u['email'],'vendor.erp_evidence',rid,{'registry_id':entry['id'],'status':status,'revision':out['revision']})
             return c.done(out)
+
+    @api.post('/api/vendors/bc-lookup')
+    def bc_lookup(req: Request, b: dict):
+        """Observe Business Central eligibility without activating a vendor."""
+        from app.business_central import BusinessCentralClient, remember
+
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            need(is_high_admin(u) or 'ap' in roles(u), 'AP or High Administrator required')
+            c = claim(q, req, u['email'], 'vendor.bc_lookup', b)
+            if c.replay:
+                return c.replay
+            company = text(b.get('company_name') or b.get('name'), 'Company legal name', 200)
+            client = BusinessCentralClient()
+            result = client.lookup_vendor(company)
+            observation_id = remember(q, u['email'], company, result)
+            return c.done({'observation_id': observation_id, **result, 'activation': 'observation only; vendor remains inactive'})
 
     @api.post('/api/admin/legacy-archive')
     def legacy_archive(req: Request, b: dict):

@@ -184,6 +184,7 @@ export const ACTIONS = {
     modal(
       "Import safety form definition",
       `<p class="hint">Paste a complete BOL, JSA Full, JSA Lite or Safe Work Permit definition. Recovered inventory cannot be published. An approval reference is required before operators can use it.</p>
+      <div class="btnrow">${button("Import recovered WOS drafts", "safety-import-recovered")}</div>
       <form id="schema-form" class="form">${field("Source label", "source_label", "", "text", true)}
       <div class="wide"><label for="definition">Definition JSON</label><textarea id="definition" name="definition" required></textarea></div>
       <div class="btnrow"><button type="button" id="schema-check">Check contract</button><button class="primary">Save draft definition</button></div>
@@ -230,6 +231,14 @@ export const ACTIONS = {
           )
         : empty("No definitions imported."),
     );
+  },
+  "safety-import-recovered"() {
+    mutate(async () => {
+      const result = await post("/safety-forms/schemas/import-recovered", {}, { key: newKey() });
+      await close();
+      await reload();
+      toast(`Imported ${result.items.length} recovered draft definitions (publication still gated)`);
+    });
   },
   "safety-publish"(id) {
     formModal(
@@ -455,6 +464,7 @@ export const ACTIONS = {
     ]);
     const handovers = x.handovers.map((r) => [
       esc(r.title),
+      esc(r.shift_type || "—"),
       esc(r.revision),
       esc(name(r.owner)),
       esc(r.receipts.map((a) => name(a.email) + " · " + fmt(a.at)).join("; ") || "None recorded"),
@@ -463,7 +473,7 @@ export const ACTIONS = {
     ]);
     modal(
       "Supervisor operational report",
-      `<p>As of ${esc(fmt(x.as_of))}. Last seven days of submitted handovers; pending refers to currently receiving assignments.</p>` +
+      `<p>As of ${esc(fmt(x.as_of))}. Last seven days of submitted handovers; pending refers to currently receiving assignments. Day ${esc(x.handover_by_shift_type?.Day || 0)} · Night ${esc(x.handover_by_shift_type?.Night || 0)}.</p>` +
         (x.truncated
           ? '<p class="sub">Bounded results: some records omitted. Do not interpret these counts as totals.</p>'
           : "") +
@@ -474,10 +484,33 @@ export const ACTIONS = {
             : empty("No published notices"),
         ) +
         card(
+          "Pending SOP acknowledgements",
+          (x.pending_sop_acknowledgements || []).length
+            ? table(
+                ["SOP", "Revision", "Operator"],
+                x.pending_sop_acknowledgements.map((r) => [esc(r.title), esc(r.revision), esc(name(r.email))]),
+              )
+            : empty("No pending SOP acknowledgements in scanned records"),
+        ) +
+        card(
           "Handover acknowledgements",
           handovers.length
-            ? table(["Handover", "Revision", "Author", "Receipts", "Currently pending", ""], handovers)
+            ? table(["Handover", "Shift", "Revision", "Author", "Receipts", "Currently pending", ""], handovers)
             : empty("No submitted handovers in window"),
+        ) +
+        card(
+          "Operational exceptions",
+          (x.operational_exceptions || []).length
+            ? table(
+                ["Observation", "Priority", "Category", ""],
+                x.operational_exceptions.map((r) => [
+                  esc(r.title),
+                  esc(r.priority || ""),
+                  esc(r.category || ""),
+                  button("Open", "open", r.id),
+                ]),
+              )
+            : empty("No high-priority exceptions in window"),
         ) +
         card(
           "Overdue tasks",
@@ -488,6 +521,37 @@ export const ACTIONS = {
               )
             : empty("No overdue tasks in scanned records"),
         ),
+    );
+  },
+  "delegation-new"() {
+    formModal(
+      "Temporary workflow delegation",
+      select("Delegate", "delegate", people()) +
+        field("Start", "start", "", "datetime-local", true) +
+        field("End", "end", "", "datetime-local", true) +
+        area("Reason", "reason", "", true),
+      (fd, key) =>
+        post(
+          "/workflows/delegations",
+          {
+            delegate: fd.get("delegate"),
+            start: fromCentralInput(fd.get("start")),
+            end: fromCentralInput(fd.get("end")),
+            reason: fd.get("reason"),
+            scopes: ["workflow"],
+          },
+          { key },
+        ),
+      "Delegation activated",
+    );
+  },
+  "delegation-revoke"(id) {
+    const r = rec(id);
+    formModal(
+      "Revoke temporary delegation",
+      area("Reason", "reason", "", true),
+      (fd) => post(`/workflows/delegations/${id}/revoke`, { revision: r.revision, reason: fd.get("reason") }),
+      "Delegation revoked",
     );
   },
   "workflow-recover"(id) {

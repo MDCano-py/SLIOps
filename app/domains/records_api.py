@@ -19,7 +19,20 @@ from app.domains import control_room, forms, scheduling
 from app.pdfs import RENDERER_VERSION, render_versioned_record, renderer_for
 
 VALIDATORS = {**control_room.VALIDATORS, **scheduling.VALIDATORS, **forms.VALIDATORS}
-DEDICATED = {"coverage", "vendor", "document", "workflow_template", "workflow_run", "feedback", "decision_evidence", "duty", "vendor_registry", "legacy_archive", "safety_form"}
+DEDICATED = {
+    "coverage",
+    "vendor",
+    "document",
+    "workflow_template",
+    "workflow_run",
+    "feedback",
+    "decision_evidence",
+    "duty",
+    "vendor_registry",
+    "legacy_archive",
+    "safety_form",
+    "delegation",
+}
 KINDS = set(VALIDATORS) | DEDICATED
 
 # Allowed states written through the generic editor, per kind.

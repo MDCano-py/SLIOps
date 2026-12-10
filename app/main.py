@@ -132,9 +132,11 @@ def create_app(db, config, objects=None, policy: Policy | None = None):
     workflows.register(api, ctx)
     data.register(api, ctx, records_api.KINDS)
     intelligence.register(api, ctx, records_api.KINDS)
-    from app.domains import completion, external_signing, safety_forms
+    from app.domains import completion, delegation, external_signing, migration, safety_forms
 
     completion.register(api, ctx)
+    delegation.register(api, ctx)
+    migration.register(api, ctx)
     safety_forms.register(api, ctx)
     external_signing.register(api, ctx)
 

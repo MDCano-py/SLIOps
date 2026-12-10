@@ -1,0 +1,117 @@
+{
+  "form_key": "swp",
+  "title": "Safe Work Permit (recovered draft)",
+  "provenance": {
+    "source_path": "sliops_master/index.html Safe Work Permit",
+    "source_sha256": "e99845659ffa40bf73aaa6347eb4de326127f3945b143896928996f074adc9d9",
+    "status": "recovered_draft_not_hse_approved",
+    "note": "Legacy Full JSA and Safe Work Permit shared one artifact. This draft recovers permit sections and validations that are representable in the current engine. Exact checklist wording remains subject to HSE acceptance."
+  },
+  "sections": [
+    {
+      "key": "permit_header",
+      "title": "Permit Header",
+      "fields": [
+        {"key": "person_in_charge", "label": "Person in Charge of Crew", "type": "text", "required": true, "semantic": "pic"},
+        {"key": "role", "label": "Role", "type": "choice", "required": true, "options": ["Streamline", "Contractor"]},
+        {"key": "company", "label": "Company", "type": "text", "required": true},
+        {"key": "permit_date", "label": "Date", "type": "date", "required": true},
+        {"key": "issued_at", "label": "Time Permit Issued", "type": "datetime", "required": true, "semantic": "issued_at"},
+        {"key": "expires_at", "label": "Time Permit Expires", "type": "datetime", "required": true, "semantic": "expires_at"},
+        {"key": "location_type", "label": "Work Location Type", "type": "choice", "required": true, "options": ["Streamline Facility", "Customer Facility"]},
+        {"key": "customer", "label": "Customer", "type": "text", "required": false},
+        {"key": "specific_location", "label": "Specific Location", "type": "text", "required": true},
+        {"key": "job_description", "label": "Job Description", "type": "long", "required": true},
+        {"key": "supervisor_name", "label": "Supervisor Name", "type": "text", "required": true},
+        {"key": "supervisor_phone", "label": "Supervisor Phone", "type": "text", "required": false},
+        {"key": "work_type", "label": "Type of Work", "type": "choice", "required": true, "semantic": "work_type", "options": ["general", "hot_work", "confined_space", "excavation", "other"]}
+      ]
+    },
+    {
+      "key": "jsa",
+      "title": "Job Safety Analysis",
+      "repeat": {
+        "min": 1,
+        "max": 50,
+        "columns": [
+          {"key": "activity", "label": "Activity", "type": "text", "required": true},
+          {"key": "hazard", "label": "Hazard", "type": "long", "required": true},
+          {"key": "control", "label": "Control", "type": "long", "required": true}
+        ]
+      }
+    },
+    {
+      "key": "hot_work",
+      "title": "Hot Work",
+      "when": {"field": "work_type", "equals": "hot_work"},
+      "fields": [
+        {"key": "hot_work_person", "label": "Person Conducting Hot Work", "type": "text", "required": true},
+        {"key": "fire_watch", "label": "Name of Fire Watch", "type": "text", "required": true},
+        {"key": "hw_complete", "label": "HW Complete Time", "type": "text", "required": false},
+        {"key": "fw_complete", "label": "FW Complete Time", "type": "text", "required": false},
+        {"key": "hot_work_initials", "label": "Approval Initials", "type": "text", "required": true}
+      ]
+    },
+    {
+      "key": "confined_space",
+      "title": "Confined Space Entry",
+      "when": {"field": "work_type", "equals": "confined_space"},
+      "fields": [
+        {"key": "space_id", "label": "Confined Space Specific ID / Name", "type": "text", "required": true},
+        {"key": "purpose", "label": "Purpose of Entry", "type": "long", "required": true},
+        {"key": "entry_supervisor", "label": "Entry Supervisor", "type": "text", "required": true},
+        {"key": "attendant", "label": "Attendant", "type": "text", "required": true},
+        {"key": "attendant_company", "label": "Attendant Company", "type": "text", "required": false},
+        {"key": "rescue_plan", "label": "Rescue Equipment / Plan attached", "type": "yes_no", "required": true}
+      ]
+    },
+    {
+      "key": "excavation",
+      "title": "Excavation Entry",
+      "when": {"field": "work_type", "equals": "excavation"},
+      "fields": [
+        {"key": "dig_test", "label": "Dig Test #", "type": "text", "required": true},
+        {"key": "depth_ft", "label": "Depth (ft)", "type": "number", "required": true},
+        {"key": "width_ft", "label": "Width (ft)", "type": "number", "required": false},
+        {"key": "length_ft", "label": "Length (ft)", "type": "number", "required": false},
+        {"key": "soil_type", "label": "Soil Type / Slope Ratio", "type": "choice", "required": true, "options": ["Stable Rock", "A (3/4:1)", "B (1:1)", "C (1.5:1)"]},
+        {"key": "protective_system", "label": "Protective System", "type": "choice", "required": true, "options": ["Sloping", "Benching", "Shoring", "Trench Box / Shield", "N/A"]},
+        {"key": "competent_person", "label": "Competent Person", "type": "text", "required": true}
+      ]
+    },
+    {
+      "key": "loto",
+      "title": "Energy Isolation / LOTO",
+      "fields": [
+        {"key": "loto_needed", "label": "LOTO required for this permit", "type": "yes_no", "required": true}
+      ]
+    },
+    {
+      "key": "loto_details",
+      "title": "LOTO Details",
+      "when": {"field": "loto_needed", "equals": "yes"},
+      "fields": [
+        {"key": "equipment_locked", "label": "Equipment / System to Be Locked Out", "type": "text", "required": true},
+        {"key": "lockout_reason", "label": "Reason for Lockout", "type": "long", "required": true},
+        {"key": "lockout_type", "label": "Lockout Type", "type": "choice", "required": true, "options": ["Simple / Personal", "Group / Full"]},
+        {"key": "lockbox", "label": "Lockbox #", "type": "text", "required": false},
+        {"key": "lockbox_location", "label": "Lockbox Location", "type": "text", "required": false}
+      ]
+    },
+    {
+      "key": "approval_block",
+      "title": "Permit Approval",
+      "fields": [
+        {"key": "sections_reviewed", "label": "Applicable Permit Sections Reviewed", "type": "yes_no", "required": true},
+        {"key": "approved_for_work", "label": "Permit Approved For Work To Begin", "type": "yes_no", "required": true}
+      ]
+    }
+  ],
+  "signatures": [
+    {"role": "person_in_charge", "label": "Person in Charge", "required": true, "eligible_roles": []},
+    {"role": "permit_approver_sig", "label": "Approving Representative", "required": true, "eligible_roles": []}
+  ],
+  "approvals": [
+    {"role": "permit_approver", "label": "Permit Approver", "required": true, "eligible_roles": ["supervisor", "admin", "high_admin"]}
+  ]
+}

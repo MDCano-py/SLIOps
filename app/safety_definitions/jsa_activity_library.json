@@ -1,0 +1,423 @@
+[
+  {
+    "id": "site_entry",
+    "title": "1. Site Entry & Pre-Job",
+    "activities": [
+      {
+        "id": "enter_site",
+        "name": "Enter site / mobilize crew",
+        "hazards": "Vehicle collision; uneven terrain; wildlife; slips/trips",
+        "controls": "Conduct site walkdown, use designated parking, maintain situational awareness, wear PPE, inspect walking paths",
+        "workSummary": "Site entry",
+        "hazardSummary": "Traffic hazards, slips trips and falls"
+      },
+      {
+        "id": "pre_job_brief",
+        "name": "Pre-job briefing",
+        "hazards": "Miscommunication; incomplete hazard awareness",
+        "controls": "Conduct JSA review, define roles/responsibilities, verify permits, establish communication plan",
+        "workSummary": "Pre-job briefing",
+        "hazardSummary": ""
+      },
+      {
+        "id": "atmos_test",
+        "name": "Atmospheric testing",
+        "hazards": "H2S; LEL; oxygen deficiency",
+        "controls": "Use calibrated gas monitor, test atmosphere continuously if required, establish evacuation routes",
+        "workSummary": "Atmospheric testing",
+        "hazardSummary": "H2S"
+      },
+      {
+        "id": "driving_to_site",
+        "name": "Driving to and between facilities",
+        "hazards": "Lease road conditions; equipment and truck traffic; wildlife in low-light",
+        "controls": "Reduce speed on lease and facility roads, watch for equipment/trucks/wildlife, use headlights in low-light, no phone use while driving",
+        "workSummary": "Driving",
+        "hazardSummary": "Traffic hazards"
+      },
+      {
+        "id": "driving_back",
+        "name": "Driving back to base / hotel",
+        "hazards": "Heavy traffic; fatigue",
+        "controls": "Be aware of surroundings, stay attentive, drive safe",
+        "workSummary": "Return travel",
+        "hazardSummary": "Traffic hazards"
+      },
+      {
+        "id": "stop_work",
+        "name": "Stop Work Authority",
+        "hazards": "Any activity deemed hazardous or unsafe",
+        "controls": "Stop work immediately and notify supervisor / control room",
+        "workSummary": "",
+        "hazardSummary": "",
+        "alwaysOn": true
+      }
+    ]
+  },
+  {
+    "id": "equip_inspection",
+    "title": "2. Equipment Inspection / Operator Rounds",
+    "activities": [
+      {
+        "id": "inspect_pumps",
+        "name": "Inspect pumps / compressors",
+        "hazards": "Rotating equipment; pinch points; hot surfaces",
+        "controls": "Stay clear of guards, avoid loose clothing, use thermal gloves if needed",
+        "workSummary": "Equipment inspection",
+        "hazardSummary": "Rotating equipment, hot surfaces"
+      },
+      {
+        "id": "check_gauges",
+        "name": "Check gauges / indicators",
+        "hazards": "Pressure release; chemical exposure",
+        "controls": "Verify integrity before handling, use eye protection, depressurize if opening system",
+        "workSummary": "Gauge checks",
+        "hazardSummary": "High pressure"
+      },
+      {
+        "id": "read_analyzer",
+        "name": "Read analyzer / instrument values",
+        "hazards": "H2S exposure; electrical hazards",
+        "controls": "Wear gas monitor, maintain electrical clearances, use proper access methods",
+        "workSummary": "Reading instruments",
+        "hazardSummary": "H2S"
+      },
+      {
+        "id": "collect_data",
+        "name": "Collecting data / rounds",
+        "hazards": "Slips/trips around process equipment; H2S",
+        "controls": "Maintain situational awareness, follow established route, wear gas monitor",
+        "workSummary": "Collecting data",
+        "hazardSummary": "Slips trips and falls"
+      }
+    ]
+  },
+  {
+    "id": "chem_transfer",
+    "title": "3. Chemical Transfer / Injection",
+    "activities": [
+      {
+        "id": "connect_tote",
+        "name": "Connect chemical tote / drum",
+        "hazards": "Splash exposure; incompatible chemicals",
+        "controls": "Verify SDS, wear chemical PPE, confirm product before transfer",
+        "workSummary": "Chemical hookup",
+        "hazardSummary": "Chemical exposure"
+      },
+      {
+        "id": "transfer_chems",
+        "name": "Transfer chemicals",
+        "hazards": "Overpressure; spills; hose failure",
+        "controls": "Inspect hoses/fittings, use drip pans, monitor transfer continuously",
+        "workSummary": "Chemical transfer",
+        "hazardSummary": "Spills, high pressure"
+      },
+      {
+        "id": "disconnect_lines",
+        "name": "Disconnect transfer lines",
+        "hazards": "Residual pressure; chemical spray",
+        "controls": "Bleed pressure before disconnecting, use face shield and gloves",
+        "workSummary": "Disconnect transfer lines",
+        "hazardSummary": "High pressure, chemical exposure"
+      },
+      {
+        "id": "chem_delivery",
+        "name": "Chemical delivery / receipt",
+        "hazards": "Spills; pressure hoses; cross-contamination; line of fire",
+        "controls": "Eyes on task, secure off-loading, double-check chemicals, stay clear from line of fire",
+        "workSummary": "Chemical delivery",
+        "hazardSummary": "Spills, line of fire"
+      },
+      {
+        "id": "fill_day_tanks",
+        "name": "Filling day tanks",
+        "hazards": "Spills; chemical exposure",
+        "controls": "Be aware of potential exposure, monitor levels, use drip pans",
+        "workSummary": "Filling day tanks",
+        "hazardSummary": "Spills, chemical exposure"
+      }
+    ]
+  },
+  {
+    "id": "open_equip",
+    "title": "4. Opening Process Equipment / Breaking Containment",
+    "activities": [
+      {
+        "id": "open_piping",
+        "name": "Open low-pressure piping / vessels",
+        "hazards": "Pressurized release; H2S; hydrocarbons",
+        "controls": "Verify isolation, bleed down, test atmosphere, use proper PPE",
+        "workSummary": "Opening piping",
+        "hazardSummary": "High pressure, H2S"
+      },
+      {
+        "id": "remove_blinds",
+        "name": "Remove blinds / caps",
+        "hazards": "Stored pressure; struck-by hazard",
+        "controls": "Crack fittings slowly, stand clear of line of fire",
+        "workSummary": "Removing blinds",
+        "hazardSummary": "Line of fire, high pressure"
+      },
+      {
+        "id": "drain_equip",
+        "name": "Drain low-pressure equipment",
+        "hazards": "Chemical burns; environmental spill",
+        "controls": "Route drains to approved containment, monitor discharge",
+        "workSummary": "Draining equipment",
+        "hazardSummary": "Chemical exposure, spills"
+      }
+    ]
+  },
+  {
+    "id": "electrical",
+    "title": "5. Electrical / Instrumentation Work",
+    "activities": [
+      {
+        "id": "troubleshoot_panel",
+        "name": "Troubleshoot panel / MCC",
+        "hazards": "Arc flash; shock; energized circuits",
+        "controls": "Follow electrical safe work practices, verify absence of voltage, use rated PPE",
+        "workSummary": "Panel troubleshooting",
+        "hazardSummary": "Electrical hazards"
+      },
+      {
+        "id": "replace_instrument",
+        "name": "Replace instrument / transmitter",
+        "hazards": "Stored pressure; electrical shock",
+        "controls": "Isolate process/electrical sources, depressurize impulse lines",
+        "workSummary": "Instrument replacement",
+        "hazardSummary": "Electrical hazards, high pressure"
+      },
+      {
+        "id": "pull_cable",
+        "name": "Pull / terminate cable",
+        "hazards": "Ergonomic strain; cuts; exposed conductors",
+        "controls": "Use proper tools, gloves, cable supports",
+        "workSummary": "Cable work",
+        "hazardSummary": "Electrical hazards"
+      }
+    ]
+  },
+  {
+    "id": "load_unload",
+    "title": "6. Loading / Unloading Trucks",
+    "activities": [
+      {
+        "id": "connect_loading",
+        "name": "Connect loading hoses",
+        "hazards": "Splash; pressure release; pinch points",
+        "controls": "Verify line-up, use PPE, inspect hose integrity",
+        "workSummary": "Hose connection",
+        "hazardSummary": "High pressure, chemical exposure"
+      },
+      {
+        "id": "load_product",
+        "name": "Load / unload product",
+        "hazards": "Overfill; spill; vapor release",
+        "controls": "Monitor level gauges, use high-level shutdowns, grounding/bonding",
+        "workSummary": "Product loading",
+        "hazardSummary": "Spills"
+      },
+      {
+        "id": "disconnect_truck",
+        "name": "Disconnect truck",
+        "hazards": "Residual pressure; spills",
+        "controls": "Drain/bleed hoses, cap lines immediately",
+        "workSummary": "Truck disconnect",
+        "hazardSummary": "High pressure, spills"
+      }
+    ]
+  },
+  {
+    "id": "sampling",
+    "title": "7. Sampling Operations",
+    "activities": [
+      {
+        "id": "take_sample",
+        "name": "Take liquid / gas sample",
+        "hazards": "Exposure to hydrocarbons / H2S",
+        "controls": "Wear gas monitor, use proper sample cylinder/bottle",
+        "workSummary": "Sampling",
+        "hazardSummary": "H2S, chemical exposure"
+      },
+      {
+        "id": "purge_sample",
+        "name": "Purge sample point",
+        "hazards": "Pressure release; splash",
+        "controls": "Direct purge to safe location, control release rate",
+        "workSummary": "Purging sample point",
+        "hazardSummary": "High pressure"
+      },
+      {
+        "id": "transport_sample",
+        "name": "Transport sample",
+        "hazards": "Spill / leak during transport",
+        "controls": "Use approved containers, secure samples",
+        "workSummary": "Sample transport",
+        "hazardSummary": "Spills"
+      }
+    ]
+  },
+  {
+    "id": "maintenance_light",
+    "title": "8. Maintenance Tasks (Light)",
+    "activities": [
+      {
+        "id": "pump_alignment",
+        "name": "Perform pump / motor alignment",
+        "hazards": "Ergonomic strain; pinch points",
+        "controls": "Use proper posture, keep hands clear of coupling, verify equipment is locked out before working on it",
+        "workSummary": "Pump alignment",
+        "hazardSummary": ""
+      },
+      {
+        "id": "rotate_shafts",
+        "name": "Rotate shafts manually (post-LOTO)",
+        "hazards": "Pinch / crush hazard",
+        "controls": "Confirm equipment is locked out before rotation, keep fingers clear of coupling, use proper rotation tools",
+        "workSummary": "Manual shaft rotation",
+        "hazardSummary": ""
+      },
+      {
+        "id": "pull_24vdc_fuses",
+        "name": "Pull / replace 24VDC fuses",
+        "hazards": "Short circuit; dropped components; incorrect fuse rating",
+        "controls": "Use insulated fuse pullers, verify fuse size/type before install, notify operations before restoring power. Do NOT perform on PCP-3010 or Oberlin Cabinet \u2014 those require a Full JSA / Permit.",
+        "workSummary": "24VDC fuse work",
+        "hazardSummary": "Electrical hazards"
+      },
+      {
+        "id": "verify_continuity",
+        "name": "Verify continuity on de-energized circuit",
+        "hazards": "Improper test method causing damage; misdiagnosis",
+        "controls": "Confirm circuit is de-energized before continuity test, use rated meter and leads, follow structured troubleshooting",
+        "workSummary": "Continuity testing",
+        "hazardSummary": "Electrical hazards"
+      },
+      {
+        "id": "connect_calibrator",
+        "name": "Connect loop calibrator",
+        "hazards": "Wrong terminal hookup; electrical damage",
+        "controls": "Verify wiring/loop before connection, notify operations, double-check polarity",
+        "workSummary": "Loop calibrator hookup",
+        "hazardSummary": "Electrical hazards"
+      },
+      {
+        "id": "simulate_signal",
+        "name": "Simulate analog signal (4-20mA / 0-10V) on isolated loop",
+        "hazards": "Process upset; unexpected equipment movement",
+        "controls": "Notify operations, use bypass/shadow mode if needed, verify transmitter is returned to service and scaled properly afterward",
+        "workSummary": "Signal simulation",
+        "hazardSummary": ""
+      },
+      {
+        "id": "replace_transmitter",
+        "name": "Replace transmitter / pressure instrument",
+        "hazards": "Stored process pressure; chemical / hydrocarbon release; cross-threading; leaks",
+        "controls": "Close root valves, bleed impulse lines, wear face shield and gloves, crack fittings slowly, verify fittings/seals and torque properly",
+        "workSummary": "Transmitter replacement",
+        "hazardSummary": "High pressure, chemical exposure"
+      },
+      {
+        "id": "calibrate_transmitter",
+        "name": "Calibrate / range-check transmitter",
+        "hazards": "Bad calibration causing process upset",
+        "controls": "Verify range / scaling before returning to service, coordinate with operations during calibration",
+        "workSummary": "Transmitter calibration",
+        "hazardSummary": ""
+      },
+      {
+        "id": "oil_change",
+        "name": "Oil change (rotating equipment, OOS / HOA)",
+        "hazards": "Hot oil; slip hazard from spilled oil; chemical exposure; environmental spill",
+        "controls": "Place equipment in Out-of-Service mode and HOA switch to OFF before draining; allow oil to cool if hot; route drain to approved containment; have absorbent ready; wear chemical PPE",
+        "workSummary": "Oil change",
+        "hazardSummary": "Slips trips and falls, chemical exposure"
+      }
+    ]
+  },
+  {
+    "id": "streamline_ops",
+    "title": "9. Streamline Operations",
+    "activities": [
+      {
+        "id": "sparge_clean",
+        "name": "Sparge bars clean out",
+        "hazards": "Excessive pressure; potential spill",
+        "controls": "Contact control room before starting, get extra eyes on pressure changes, bleed off excessive pressure",
+        "workSummary": "Sparge bars clean out",
+        "hazardSummary": "High pressure, spills"
+      },
+      {
+        "id": "vessel_fluffing",
+        "name": "Vessel fluffing",
+        "hazards": "Excessive pressure build-up; slips and falls; potential spill; working valves",
+        "controls": "Ensure excessive pressure is bled off, communicate with control room, understand flow and which valves to work, situational awareness",
+        "workSummary": "Vessel fluffing",
+        "hazardSummary": "High pressure, slips trips and falls"
+      },
+      {
+        "id": "cut_media",
+        "name": "Cut media",
+        "hazards": "Bodily harm from cutting tools",
+        "controls": "Cut away from body, be aware of hand placement",
+        "workSummary": "Cut media",
+        "hazardSummary": ""
+      },
+      {
+        "id": "ro_delivery",
+        "name": "RO water delivery",
+        "hazards": "Slips, trips and falls; equipment damage",
+        "controls": "Be aware of surroundings, spot truck in carefully, stay clear from line of fire",
+        "workSummary": "RO delivery",
+        "hazardSummary": "Slips trips and falls, line of fire"
+      },
+      {
+        "id": "oberlin_pm",
+        "name": "Oberlin PM (pressure wash, function check, screen cleaning)",
+        "hazards": "High-pressure water spray (injection hazard, splash); slip hazards on wet surfaces; chemical residue on press screens; pinch points around press components",
+        "controls": "Maintain safe distance from electrical cabinet during pressure washing \u2014 never spray directly at the cabinet; wear face shield, chemical PPE, and slip-resistant footwear; barricade wet area; keep hands clear of pinch points; verify press is in OOS before cleaning screens",
+        "workSummary": "Oberlin PM",
+        "hazardSummary": "High pressure, slips trips and falls, chemical exposure"
+      },
+      {
+        "id": "bin_swap",
+        "name": "Bin swap (roll-off under Oberlin)",
+        "hazards": "Working around mobile equipment (roll-off truck); pinch points; slips, trips, and falls; spills / environmental release",
+        "controls": "Operator stays clear during truck operations \u2014 flag and observe only; clear and inspect bin staging area; have spill kit ready; wear PPE; never position yourself between the truck and the bin",
+        "workSummary": "Bin swap",
+        "hazardSummary": "Slips trips and falls, spills"
+      }
+    ]
+  },
+  {
+    "id": "housekeeping",
+    "title": "10. Housekeeping / General Maintenance",
+    "activities": [
+      {
+        "id": "clean_spills",
+        "name": "Clean spills / debris",
+        "hazards": "Slip hazard; chemical contact",
+        "controls": "Use absorbents, proper disposal methods, wear PPE",
+        "workSummary": "General cleaning",
+        "hazardSummary": "Slips trips and falls, chemical exposure"
+      },
+      {
+        "id": "remove_scrap",
+        "name": "Remove scrap / material",
+        "hazards": "Cuts; strains; trip hazards",
+        "controls": "Use gloves, proper lifting techniques",
+        "workSummary": "Removing scrap",
+        "hazardSummary": "Slips trips and falls"
+      },
+      {
+        "id": "vegetation_control",
+        "name": "Weed / vegetation control",
+        "hazards": "Snakes / insects; ignition source",
+        "controls": "Inspect area before starting, maintain fire watch if using powered tools",
+        "workSummary": "Vegetation control",
+        "hazardSummary": ""
+      }
+    ]
+  }
+]

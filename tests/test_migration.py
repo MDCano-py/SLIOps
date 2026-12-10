@@ -48,7 +48,7 @@ class Migration(unittest.TestCase):
         db.initialize()
         db.initialize()  # Idempotent.
         with db.tx() as q:
-            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4])
+            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4, 5])
             self.assertEqual(
                 q.one("SELECT email,location_id,published FROM shift_assignments WHERE shift_id='s1'"),
                 {"email": "op@example.test", "location_id": "loc1", "published": 1},
@@ -83,7 +83,7 @@ class Migration(unittest.TestCase):
             )
         db.initialize()
         with db.tx() as q:
-            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4])
+            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4, 5])
             self.assertEqual(
                 q.one("SELECT status,claimed_until FROM outbox WHERE id='o1'"), {"status": "pending", "claimed_until": None}
             )
@@ -177,7 +177,7 @@ class Migration(unittest.TestCase):
             q.execute("INSERT INTO event_receipts VALUES (?,?,?)", ("uns", "e1", now()))
         db.initialize()
         with db.tx() as q:
-            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4])
+            self.assertEqual([r["version"] for r in q.all("SELECT version FROM schema_migrations ORDER BY version")], [1, 2, 3, 4, 5])
             self.assertEqual(q.one("SELECT COUNT(*) AS n FROM vendor_sections WHERE record_id='v1'")["n"], 4)
             self.assertEqual(q.one("SELECT consumer FROM event_receipts")["consumer"], "uns")
         client = TestClient(create_app(db, C, Objects(C, tmp.name + "/objects"), Policy({})), base_url=C["origin"])

@@ -1,0 +1,58 @@
+{
+  "N100": {
+    "dotDesc": "N100 (Non-DOT)",
+    "dotDesc2": "",
+    "hazardClass": "",
+    "pkgGroup": "",
+    "hmid": "",
+    "specificGravity": 1.33,
+    "isHazmat": false
+  },
+  "S200": {
+    "dotDesc": "UN1993, COMBUSTIBLE LIQUID, N.O.S. (CONTAINS ETHYLENE GLYCOL MONOBUTYL ETHER), 3, PG III [S200]",
+    "dotDesc2": "",
+    "hazardClass": "3",
+    "pkgGroup": "PG III",
+    "hmid": "XNA 1993",
+    "specificGravity": 0.986,
+    "isHazmat": true
+  },
+  "S300": {
+    "dotDesc": "S300 (Non-DOT)",
+    "dotDesc2": "",
+    "hazardClass": "",
+    "pkgGroup": "",
+    "hmid": "",
+    "specificGravity": 1.03,
+    "isHazmat": false
+  },
+  "Potassium Carbonate": {
+    "dotDesc": "UN1760, Corrosive Liquid, N.O.S, 8, PG II",
+    "dotDesc2": "Potassium Carbonate 47%",
+    "hazardClass": "8",
+    "pkgGroup": "PG II",
+    "hmid": "X UN 1760",
+    "specificGravity": 1.48,
+    "isHazmat": true
+  },
+  "Glycol": {
+    "dotDescHazmat": "UN3082, ENVIRONMENTALLY HAZARDOUS SUBSTANCE, LIQUID, N.O.S. (CONTAINS ETHYLENE GLYCOL), 9, PG III",
+    "dotDescNonDot": "Glycol (Non-DOT)",
+    "dotDesc2": "",
+    "hazardClass": "9",
+    "pkgGroup": "PG III",
+    "hmid": "X UN 3082",
+    "specificGravity": 1.038,
+    "isHazmat": "conditional",
+    "hazmatThreshold": 5000
+  },
+  "Zep Plus E": {
+    "dotDesc": "Zep Plus E (Non-DOT)",
+    "dotDesc2": "",
+    "hazardClass": "",
+    "pkgGroup": "",
+    "hmid": "",
+    "specificGravity": 0.97,
+    "isHazmat": false
+  }
+}

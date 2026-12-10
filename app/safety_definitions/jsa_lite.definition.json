@@ -1,0 +1,56 @@
+{
+  "form_key": "jsa_lite",
+  "title": "JSA Lite (recovered draft)",
+  "variant": "lite",
+  "provenance": {
+    "source_path": "sliops_master/index.html JSA Lite",
+    "source_sha256": "e99845659ffa40bf73aaa6347eb4de326127f3945b143896928996f074adc9d9",
+    "status": "recovered_draft_not_hse_approved",
+    "library": "jsa_activity_library.json"
+  },
+  "sections": [
+    {
+      "key": "who",
+      "title": "Who, When, Where",
+      "fields": [
+        {"key": "employee", "label": "Employee Name", "type": "text", "required": true, "semantic": "employee"},
+        {"key": "jsa_date", "label": "Date", "type": "date", "required": true, "semantic": "date"},
+        {"key": "customer", "label": "Customer / Facility", "type": "text", "required": true, "semantic": "customer"}
+      ]
+    },
+    {
+      "key": "brief",
+      "title": "What You Are Doing",
+      "fields": [
+        {"key": "activity", "label": "Activities / Brief Description of Work", "type": "long", "required": true, "semantic": "activity"},
+        {"key": "hazard", "label": "Brief Description of Hazards", "type": "long", "required": true, "semantic": "hazard"},
+        {"key": "control", "label": "Controls", "type": "long", "required": true, "semantic": "control"}
+      ]
+    },
+    {
+      "key": "steps",
+      "title": "Job Steps",
+      "repeat": {
+        "min": 0,
+        "max": 40,
+        "columns": [
+          {"key": "step", "label": "Job step", "type": "text", "required": true},
+          {"key": "hazards", "label": "Hazards", "type": "long", "required": true},
+          {"key": "controls", "label": "Controls", "type": "long", "required": true}
+        ]
+      }
+    },
+    {
+      "key": "ppe",
+      "title": "PPE",
+      "fields": [
+        {"key": "ppe_required", "label": "PPE required", "type": "long", "required": true, "semantic": "ppe"}
+      ]
+    }
+  ],
+  "signatures": [
+    {"role": "issuer", "label": "JSA Issuer", "required": true, "eligible_roles": []},
+    {"role": "employee", "label": "Employee", "required": true, "eligible_roles": []}
+  ],
+  "approvals": []
+}

@@ -1,0 +1,56 @@
+{
+  "form_key": "jsa_full",
+  "title": "JSA Full (recovered from Safe Work Permit JSA section)",
+  "variant": "full",
+  "provenance": {
+    "source_path": "sliops_master/index.html Safe Work Permit Section 1 (Job Safety Analysis)",
+    "source_sha256": "e99845659ffa40bf73aaa6347eb4de326127f3945b143896928996f074adc9d9",
+    "status": "recovered_draft_not_hse_approved",
+    "note": "Legacy source did not ship a separate Full JSA artifact. This draft uses the recoverable Full JSA section and shared activity library. It is not an approved substitute for an HSE-signed Full form.",
+    "library": "jsa_activity_library.json"
+  },
+  "sections": [
+    {
+      "key": "header",
+      "title": "Job Information",
+      "fields": [
+        {"key": "person_in_charge", "label": "Person in Charge of Crew", "type": "text", "required": true, "semantic": "pic"},
+        {"key": "role", "label": "Role", "type": "choice", "required": true, "semantic": "role", "options": ["Streamline", "Contractor"]},
+        {"key": "company", "label": "Company", "type": "text", "required": true},
+        {"key": "jsa_date", "label": "Date", "type": "date", "required": true, "semantic": "date"},
+        {"key": "customer", "label": "Customer / Facility", "type": "text", "required": true, "semantic": "customer"},
+        {"key": "location", "label": "Specific Location", "type": "text", "required": true, "semantic": "location"},
+        {"key": "job_description", "label": "Job Description", "type": "long", "required": true, "semantic": "job_description"},
+        {"key": "supervisor_name", "label": "Supervisor Name", "type": "text", "required": true},
+        {"key": "supervisor_phone", "label": "Supervisor Phone", "type": "text", "required": false}
+      ]
+    },
+    {
+      "key": "steps",
+      "title": "Activity / Hazard / Control",
+      "repeat": {
+        "min": 1,
+        "max": 50,
+        "columns": [
+          {"key": "activity", "label": "Activity", "type": "text", "required": true, "semantic": "activity"},
+          {"key": "hazard", "label": "Hazard", "type": "long", "required": true, "semantic": "hazard"},
+          {"key": "control", "label": "Control", "type": "long", "required": true, "semantic": "control"}
+        ]
+      }
+    },
+    {
+      "key": "ppe",
+      "title": "PPE",
+      "fields": [
+        {"key": "ppe_required", "label": "PPE required", "type": "long", "required": true, "semantic": "ppe"}
+      ]
+    }
+  ],
+  "signatures": [
+    {"role": "issuer", "label": "JSA Issuer", "required": true, "eligible_roles": []},
+    {"role": "worker", "label": "Worker", "required": true, "eligible_roles": []}
+  ],
+  "approvals": [
+    {"role": "supervisor_review", "label": "Supervisor review", "required": true, "eligible_roles": ["supervisor", "admin", "high_admin"]}
+  ]
+}

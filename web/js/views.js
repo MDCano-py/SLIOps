@@ -66,6 +66,7 @@ const KINDS = [
   "feedback",
   "decision_evidence",
   "duty",
+  "delegation",
   "vendor_registry",
   "legacy_archive",
   "safety_form",
@@ -434,6 +435,7 @@ const requests = () =>
   ) +
   `<div class="section">${card("Other requests", recordTable(by("form")))}</div>` +
   `<div class="section">${card("Workflow definitions", (admin() ? primary("Build workflow", "workflow-new") : "") + recordTable(by("workflow_template")))}</div>` +
+  `<div class="section">${card("Temporary delegation", button("Delegate workflow coverage", "delegation-new") + recordTable(by("delegation")))}</div>` +
   `<div class="section">${card("Workflow requests", recordTable(by("workflow_run")))}</div>`;
 
 const documents = () =>
@@ -607,6 +609,20 @@ export async function openRecord(r) {
   if (!r) return;
   if (r.kind === "vendor") return vendorView(r);
   if (r.kind === "document") return documentView(r);
+  if (r.kind === "delegation") {
+    const p = r.payload;
+    modal(
+      r.title,
+      `<p>${badge(r.state)} ${esc(name(p.delegator))} → ${esc(name(p.delegate))}</p>
+      <p>${esc(fmt(p.start))} – ${esc(fmt(p.end))}</p><p>${esc(p.reason || "")}</p>
+      <div class="btnrow">${
+        r.state === "active" && (p.delegator === state.me.email || has("high_admin"))
+          ? button("Revoke", "delegation-revoke", r.id)
+          : ""
+      }${button("History", "history", r.id)}</div>`,
+    );
+    return;
+  }
   if (r.kind === "safety_form") return showSafetyRecord(r);
   post("/activity", { action: "record_open", target: r.id }).catch(() => {});
   const locked =

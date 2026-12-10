@@ -35,9 +35,15 @@ def parse_signers(signers) -> list[dict]:
             "page": integer(s.get("page"), f"Signature field {i} page", 1, 150),
             **{k: number(s.get(k), f"Signature field {i} {k}") for k in ("x", "y", "w", "h")},
         }
+        if "order" in s and s.get("order") is not None:
+            item["order"] = integer(s.get("order"), f"Signature field {i} order", 1, MAX_SIGNERS)
         if party == "external":
             item["name"] = text(s.get("name"), f"Signature field {i} name", 200)
         out.append(item)
+    orders = [item["order"] for item in out if "order" in item]
+    if orders:
+        need(len(orders) == len(out), "Provide signing order for every field or omit it for all fields")
+        need(len(set(orders)) == len(orders), "Signing order values must be unique")
     return out
 
 
