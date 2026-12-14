@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=${PYTHON:-.venv/bin/python}
 bash deploy/lint.sh
+bash deploy/secret-scan.sh
 echo "== API, security, migration and concurrency tests (SQLite) =="
 SLIOPS_TEST_DATABASE_URL= "$PY" -m unittest discover -s tests -p 'test_*.py' -t .
 if [[ -n "${SLIOPS_TEST_DATABASE_URL:-}" ]]; then

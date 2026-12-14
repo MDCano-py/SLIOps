@@ -1,24 +1,26 @@
 {
   "staging": {
-    "instanceId": "i-06da700356c8a9a84",
+    "instanceId": "i-STAGING_INSTANCE_REPLACE",
     "artifactBucket": "REPLACE_WITH_APPROVED_PRIVATE_BUCKET",
     "artifactPrefix": "sliops-next/staging",
-    "remoteUiScript": "/opt/sliops-v2-staging/current/deploy/remote/activate-ui.sh",
-    "remoteBackendScript": "/opt/sliops-v2-staging/current/deploy/remote/activate-backend.sh",
-    "remoteRollbackUiScript": "/opt/sliops-v2-staging/current/deploy/remote/rollback-ui.sh",
-    "remoteStatusScript": "/opt/sliops-v2-staging/current/deploy/remote/status.sh",
+    "remoteControlRoot": "/opt/sliops-v2-control/staging",
+    "remoteUiScript": "/opt/sliops-v2-control/staging/activate-ui.sh",
+    "remoteBackendScript": "/opt/sliops-v2-control/staging/activate-backend.sh",
+    "remoteRollbackUiScript": "/opt/sliops-v2-control/staging/rollback-ui.sh",
+    "remoteStatusScript": "/opt/sliops-v2-control/staging/status.sh",
     "apiCompat": "1",
     "backendPort": 3012
   },
   "production": {
-    "instanceId": "i-06da700356c8a9a84",
+    "instanceId": "i-PRODUCTION_INSTANCE_REPLACE",
     "artifactBucket": "REPLACE_WITH_APPROVED_PRIVATE_BUCKET",
     "artifactPrefix": "sliops-next/production",
-    "remoteUiScript": "/opt/sliops-v2-production/current/deploy/remote/activate-ui.sh",
-    "remoteBackendScript": "/opt/sliops-v2-production/current/deploy/remote/activate-backend.sh",
-    "remoteRollbackUiScript": "/opt/sliops-v2-production/current/deploy/remote/rollback-ui.sh",
-    "remoteStatusScript": "/opt/sliops-v2-production/current/deploy/remote/status.sh",
+    "remoteControlRoot": "/opt/sliops-v2-control/production",
+    "remoteUiScript": "/opt/sliops-v2-control/production/activate-ui.sh",
+    "remoteBackendScript": "/opt/sliops-v2-control/production/activate-backend.sh",
+    "remoteRollbackUiScript": "/opt/sliops-v2-control/production/rollback-ui.sh",
+    "remoteStatusScript": "/opt/sliops-v2-control/production/status.sh",
     "apiCompat": "1",
-    "backendPort": 3012
+    "backendPort": 3013
   }
 }

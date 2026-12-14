@@ -7,13 +7,17 @@ The boundary stays closed until SLIOPS_EXTERNAL_SIGNING is enabled.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Request
 from fastapi.responses import HTMLResponse, Response
 
@@ -29,10 +33,53 @@ from app.release_info import ui_root
 ROOT = Path(__file__).resolve().parents[2]
 RESEND_SECONDS = 60
 OPEN_STATUSES = ("invited", "verified", "locked")
+_REDACT = re.compile(r"(token|otp|code)\s*[:=]\s*\S+", re.I)
 
 
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _delivery_secret(secret: str | None = None) -> str:
+    value = (secret or os.environ.get("SESSION_SECRET") or "").strip()
+    if len(value) < 32:
+        raise RuntimeError("SESSION_SECRET >=32 required to seal external delivery payloads")
+    return value
+
+
+def _fernet(secret: str | None = None) -> Fernet:
+    digest = hashlib.sha256(b"sliops-external-delivery-v1|" + _delivery_secret(secret).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def seal_delivery_payload(payload: dict, secret: str | None = None) -> str:
+    """Encrypt pending invite/OTP material at rest until delivery or purge."""
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return _fernet(secret).encrypt(raw).decode()
+
+
+def open_delivery_payload(blob: str, secret: str | None = None) -> dict:
+    """Decrypt a sealed delivery payload. Plaintext legacy rows are rejected."""
+    try:
+        raw = _fernet(secret).decrypt(blob.encode())
+    except (InvalidToken, ValueError, TypeError) as exc:
+        raise RuntimeError("External delivery payload is not readable") from exc
+    data = json.loads(raw.decode())
+    if not isinstance(data, dict):
+        raise RuntimeError("External delivery payload is invalid")
+    return data
+
+
+def _purge_delivery_payloads(q, invitation_id: str):
+    q.execute(
+        "UPDATE external_deliveries SET payload=?, last_error=NULL WHERE invitation_id=?",
+        (json.dumps({"purged": True}, separators=(",", ":")), invitation_id),
+    )
+
+
+def _redact_error(exc: Exception) -> str:
+    text = _REDACT.sub(r"\1=[redacted]", str(exc))
+    return text[:200]
 
 
 def _later(minutes: int = 0, hours: int = 0) -> str:
@@ -52,7 +99,7 @@ def _domain(email: str) -> str:
     return email.rsplit("@", 1)[-1]
 
 
-def _queue(q, invitation_id: str, email: str, token: str, code: str, *, pending: bool):
+def _queue(q, invitation_id: str, email: str, token: str, code: str, *, pending: bool, secret: str):
     q.execute(
         "INSERT INTO external_deliveries (id,invitation_id,channel,payload,status,attempts,next_attempt_at,created,delivered_at,last_error) "
         "VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -60,10 +107,9 @@ def _queue(q, invitation_id: str, email: str, token: str, code: str, *, pending:
             uid(),
             invitation_id,
             "email",
-            json.dumps(
+            seal_delivery_payload(
                 {"invitation_id": invitation_id, "email": email, "token": token, "code": code},
-                sort_keys=True,
-                separators=(",", ":"),
+                secret,
             ),
             "pending" if pending else "awaiting_channel",
             0,
@@ -135,6 +181,7 @@ def expire_invitations(db) -> int:
                 "UPDATE external_invitations SET status='expired', session_hash=NULL, otp_hash=NULL WHERE id=?",
                 (row["id"],),
             )
+            _purge_delivery_payloads(q, row["id"])
             audit(q, "system", "external.expire", row["document_id"], {"invitation_id": row["id"]})
             count += 1
     return count
@@ -197,6 +244,7 @@ def register(api, ctx):
                     "UPDATE external_invitations SET status='revoked', revoked_at=?, session_hash=NULL, otp_hash=NULL WHERE id=?",
                     (now(), existing["id"]),
                 )
+                _purge_delivery_payloads(q, existing["id"])
             token = secrets.token_urlsafe(32)
             code = f"{secrets.randbelow(1_000_000):06d}"
             invitation_id = uid()
@@ -226,7 +274,7 @@ def register(api, ctx):
                 ),
             )
             pending = "email" in ctx.policy.notify_channels
-            _queue(q, invitation_id, field["email"], token, code, pending=pending)
+            _queue(q, invitation_id, field["email"], token, code, pending=pending, secret=ctx.config["secret"])
             audit(
                 q,
                 user["email"],
@@ -257,6 +305,7 @@ def register(api, ctx):
                 "UPDATE external_invitations SET status='revoked', revoked_at=?, session_hash=NULL, otp_hash=NULL WHERE id=?",
                 (now(), iid),
             )
+            _purge_delivery_payloads(q, iid)
             audit(q, user["email"], "external.revoke", rid, {"invitation_id": iid, "field": row["field_index"]})
             return {"ok": True}
 
@@ -291,7 +340,8 @@ def register(api, ctx):
                 ),
             )
             pending = "email" in ctx.policy.notify_channels
-            _queue(q, iid, row["recipient_email"], token, code, pending=pending)
+            _purge_delivery_payloads(q, iid)
+            _queue(q, iid, row["recipient_email"], token, code, pending=pending, secret=ctx.config["secret"])
             audit(q, user["email"], "external.remind", rid, {"invitation_id": iid, "field": row["field_index"]})
             return held.done(
                 {
@@ -345,7 +395,8 @@ def register(api, ctx):
                 (_hash(code), _later(minutes=ctx.policy.external_otp_minutes), now(), row["id"]),
             )
             pending = "email" in ctx.policy.notify_channels
-            _queue(q, row["id"], row["recipient_email"], b["token"], code, pending=pending)
+            _purge_delivery_payloads(q, row["id"])
+            _queue(q, row["id"], row["recipient_email"], b["token"], code, pending=pending, secret=ctx.config["secret"])
             audit(q, "external-signer", "external.otp_resent", row["document_id"], {"invitation_id": row["id"]})
             return {"ok": True, "delivery_status": "pending" if pending else "awaiting_channel"}
 
@@ -490,8 +541,9 @@ def _bytes_for(ctx, payload):
     return raw, expected
 
 
-def deliver_external_batch(db, channels, batch: int = 50) -> int:
+def deliver_external_batch(db, channels, batch: int = 50, secret: str | None = None) -> int:
     """Deliver queued external signing messages outside the database transaction."""
+    key = _delivery_secret(secret)
     at = now()
     with db.tx(True) as q:
         skip = "" if q.sqlite else " FOR UPDATE SKIP LOCKED"
@@ -510,15 +562,16 @@ def deliver_external_batch(db, channels, batch: int = 50) -> int:
     for row in rows:
         attempts = row["attempts"] + 1
         try:
-            channels.send_external(row["channel"], json.loads(row["payload"]))
-            status, error, done = "delivered", None, now()
+            payload = open_delivery_payload(row["payload"], key)
+            channels.send_external(row["channel"], payload)
+            status, error, done, sealed = "delivered", None, now(), json.dumps({"purged": True}, separators=(",", ":"))
         except Exception as exc:
             status = "failed" if attempts >= 8 else "pending"
-            error, done = str(exc)[:200], None
+            error, done, sealed = _redact_error(exc), None, row["payload"]
         with db.tx(True) as q:
             q.execute(
-                "UPDATE external_deliveries SET status=?, last_error=?, delivered_at=?, claimed_until=NULL, next_attempt_at=? WHERE id=?",
-                (status, error, done, now(), row["id"]),
+                "UPDATE external_deliveries SET status=?, payload=?, last_error=?, delivered_at=?, claimed_until=NULL, next_attempt_at=? WHERE id=?",
+                (status, sealed, error, done, now(), row["id"]),
             )
         delivered += status == "delivered"
     return delivered

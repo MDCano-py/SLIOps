@@ -184,7 +184,7 @@ def run_worker(db, interval: float = 5.0):  # pragma: no cover - long-running lo
 
             delivered = deliver_batch(db, channels)
             if os.environ.get("SLIOPS_EXTERNAL_SIGNING", "off").strip().lower() in ("1", "true", "on", "yes"):
-                delivered += deliver_external_batch(db, channels)
+                delivered += deliver_external_batch(db, channels, secret=os.environ.get("SESSION_SECRET"))
             if not delivered:
                 time.sleep(interval)
         except Exception:

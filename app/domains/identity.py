@@ -30,15 +30,18 @@ def register(api, ctx):
     @api.get("/health")
     def health():
         db_ok = False
+        applied_list: list[int] = []
         try:
             with db.tx() as q:
                 q.one("SELECT COUNT(*) AS n FROM users")
                 from app.core.schema import MIGRATIONS
 
-                applied = {row["version"] for row in q.all("SELECT version FROM schema_migrations")}
+                applied = {int(row["version"]) for row in q.all("SELECT version FROM schema_migrations")}
+                applied_list = sorted(applied)
                 db_ok = applied == {version for version, _ in MIGRATIONS}
         except Exception:
             db_ok = False
+            applied_list = []
         from fastapi.responses import JSONResponse
 
         from app.release_info import public_release_status
@@ -46,6 +49,7 @@ def register(api, ctx):
         return JSONResponse(
             public_release_status(
                 db_ok=db_ok,
+                applied_schema=applied_list,
                 services={"api": "up" if db_ok else "degraded", "logistics": "disabled"},
             ),
             status_code=200 if db_ok else 503,

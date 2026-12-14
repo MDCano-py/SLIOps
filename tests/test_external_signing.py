@@ -3,8 +3,8 @@
 import base64
 import json
 
-from app.domains.external_signing import deliver_external_batch
-from tests.harness import Base
+from app.domains.external_signing import deliver_external_batch, open_delivery_payload
+from tests.harness import Base, C
 
 
 class ExternalOff(Base):
@@ -41,7 +41,8 @@ class ExternalSigning(Base):
     def delivery(self):
         with self.db.tx() as q:
             row = q.one("SELECT payload FROM external_deliveries ORDER BY created DESC LIMIT 1")
-        return json.loads(row["payload"])
+        self.assertFalse(row["payload"].startswith("{"), "delivery payload must be sealed at rest")
+        return open_delivery_payload(row["payload"], C["secret"])
 
     def test_invite_otp_sign_and_secrets(self):
         record = self.document()
@@ -110,7 +111,11 @@ class ExternalSigning(Base):
         channel = Channel()
         with self.db.tx(True) as q:
             q.execute("UPDATE external_deliveries SET status='pending'")
-        self.assertEqual(deliver_external_batch(self.db, channel), 1)
+        self.assertEqual(deliver_external_batch(self.db, channel, secret=C["secret"]), 1)
+        with self.db.tx() as q:
+            stored = q.one("SELECT payload, status FROM external_deliveries ORDER BY created DESC LIMIT 1")
+        self.assertEqual(stored["status"], "delivered")
+        self.assertEqual(json.loads(stored["payload"]), {"purged": True})
         self.assertEqual(channel.sent[0][1]["code"], payload["code"])
         first = self.client.post(
             "/api/external/session",

@@ -67,16 +67,21 @@ def schema_version() -> int:
     return max(version for version, _ in MIGRATIONS)
 
 
-def public_release_status(*, db_ok: bool, services: dict | None = None) -> dict:
+def public_release_status(*, db_ok: bool, services: dict | None = None, applied_schema: list[int] | None = None) -> dict:
     """Safe for unauthenticated health collectors. No secrets, hosts or identities."""
     front = frontend_manifest()
     back = backend_manifest()
+    expected = sorted(version for version, _ in MIGRATIONS)
+    applied = sorted(applied_schema) if applied_schema is not None else None
     return {
         "status": "ok" if db_ok else "degraded",
         "service": "sliops-next",
         "logistics": "disabled",
         "api_compat": API_COMPAT_VERSION,
         "schema_version": schema_version(),
+        "schema_expected": expected,
+        "schema_applied": applied,
+        "target": os.environ.get("SLIOPS_DEPLOY_TARGET", ""),
         "frontend": {
             "release_id": front.get("release_id"),
             "commit": front.get("commit"),

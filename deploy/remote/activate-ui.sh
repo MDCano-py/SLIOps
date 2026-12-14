@@ -11,9 +11,11 @@ API_COMPAT_BACKEND="${5:-1}"
 [[ "$TARGET" == staging ]] || { echo "Only staging authorized by this patch"; exit 2; }
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$ && "$EXPECTED_SHA" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Invalid release or checksum"; exit 2; }
 case "$TARGET" in
-  staging|production) ;;
+  staging) DEFAULT_PORT=3012 ;;
+  production) DEFAULT_PORT=3013 ;;
   *) echo "invalid target"; exit 2 ;;
 esac
+BACKEND_PORT="${BACKEND_PORT:-$DEFAULT_PORT}"
 
 UI_ROOT="/opt/sliops-ui-${TARGET}"
 RELEASES="${UI_ROOT}/releases"
@@ -44,7 +46,7 @@ python3 "$(dirname "$0")/verify-artifact.py" ui "$RELEASE_ID" "$FINAL_ZIP" "$STA
 PKG="${STAGE}/${RELEASE_ID}"
 
 # Read the actual running backend contract, not a client-supplied compatibility claim.
-API_COMPAT_BACKEND="$(curl -fsS http://127.0.0.1:3012/health | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["service"]=="sliops-next" and h["status"]=="ok"; print(h["api_compat"])')"
+API_COMPAT_BACKEND="$(curl -fsS "http://127.0.0.1:${BACKEND_PORT}/health" | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["service"]=="sliops-next" and h["status"]=="ok"; print(h["api_compat"])')"
 REQUIRED="$(python3 -c "import json;print(json.load(open('${PKG}/release.manifest.json'))['api_compat_required'])")"
 if [[ "${REQUIRED%%.*}" != "${API_COMPAT_BACKEND%%.*}" ]]; then
   echo "api_compat incompatible: ui=$REQUIRED backend=$API_COMPAT_BACKEND"

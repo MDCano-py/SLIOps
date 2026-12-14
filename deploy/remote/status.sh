@@ -5,10 +5,11 @@ set -euo pipefail
 TARGET="${1:-staging}"
 
 case "$TARGET" in
-  staging) APP_ROOT="/opt/sliops-v2-staging"; UNIT="sliops-v2-staging"; NOTIFY="sliops-v2-notify"; UI_ROOT="/opt/sliops-ui-staging" ;;
-  production) APP_ROOT="/opt/sliops-v2-production"; UNIT="sliops-v2-production"; NOTIFY="sliops-v2-notify-production"; UI_ROOT="/opt/sliops-ui-production" ;;
+  staging) APP_ROOT="/opt/sliops-v2-staging"; UNIT="sliops-v2-staging"; NOTIFY="sliops-v2-notify"; UI_ROOT="/opt/sliops-ui-staging"; DEFAULT_PORT=3012 ;;
+  production) APP_ROOT="/opt/sliops-v2-production"; UNIT="sliops-v2-production"; NOTIFY="sliops-v2-notify-production"; UI_ROOT="/opt/sliops-ui-production"; DEFAULT_PORT=3013 ;;
   *) echo "invalid target"; exit 2 ;;
 esac
+BACKEND_PORT="${BACKEND_PORT:-$DEFAULT_PORT}"
 
 ui_release=""
 ui_commit=""
@@ -27,7 +28,7 @@ elif [[ -L "${APP_ROOT}/current" ]]; then
 fi
 
 health_json="{}"
-if curl --fail --silent --show-error "http://127.0.0.1:3012/health" >/tmp/sliops-status-health.json 2>/dev/null; then
+if curl --fail --silent --show-error "http://127.0.0.1:${BACKEND_PORT}/health" >/tmp/sliops-status-health.json 2>/dev/null; then
   health_json="$(cat /tmp/sliops-status-health.json)"
 fi
 
@@ -67,7 +68,7 @@ print(json.dumps({
     "sliops_notify": "${notify_active}",
     **peers,
   },
-  "port": 3012,
+  "port": int("${BACKEND_PORT}"),
   "logistics": "disabled",
 }, indent=2, sort_keys=True))
 PY
