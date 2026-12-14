@@ -57,3 +57,18 @@ Commit: `5b0e2ae`. Paths include `app/safety_definitions/`, `app/maintainx.py`, 
 Tests on Python 3.12 / SQLite (no `SLIOPS_TEST_DATABASE_URL`): `tests.test_operational_parity` (7), prior safety/external suites, and full `tests/test_*.py` discovery: **128 tests, 122 passed, 6 skipped**. Skips: 5 PostgreSQL-only (local Postgres service running but disposable `sliops_test` credentials not configured in this session), 1 Poppler preview (`pdftoppm` absent). Chromium browser suite not re-run in this wave.
 
 Remaining external input: disposable Postgres test role URL + `SLIOPS_ALLOW_TEST_SCHEMA_RESET=1`; Poppler; Chromium for browser acceptance; live MaintainX/BC credentials; HSE/Legal/Cyber activation approvals. Logistics remains disabled. Production untouched.
+
+### 2026-12-10 — Release verification wave
+
+Engineering release gates advanced on disposable local infrastructure. Production untouched.
+
+- Disposable PostgreSQL: user-local cluster `%LOCALAPPDATA%\sliops-pg-test` on `127.0.0.1:55432`, database/role `sliops_test`, `SLIOPS_ALLOW_TEST_SCHEMA_RESET=1`. Full `tests/test_*.py`: **140 passed** on PostgreSQL.
+- SQLite full suite: **140 passed, 5 skipped** (PostgreSQL-only).
+- Poppler installed (winget); harness uses `shutil.which("pdftoppm")` for preview. Playwright Chromium installed; `tests.browser_release` passed (safety UI, documents, themes, recovered import, delegation, supervisor report, MX WO prefill, registry import, migration dry-run, external status).
+- Form-specific PDF layouts: `bol-v1`, `jsa-full-v1`, `jsa-lite-v1`, `swp-v1` (historical `safety-form-v1` still readable).
+- Vendor registry bulk import dry-run/apply; NDA/MSA Legal routing after ERP evidence `present` (no activation).
+- Schedule import employee matching by enrolled email or unique name; mixed duty import preserved.
+- Bounded workspace load: 20 pages × 200 records with truncation notice.
+- Release package notes: `docs/handoff/RELEASE-PACKAGE.md`.
+
+Activation gates unchanged: HSE publication, Legal/Cyber external signing, live MX/BC credentials, approved migration export, explicit staging/pilot authorization. Logistics disabled.

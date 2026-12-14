@@ -51,6 +51,33 @@ def station_index(q) -> dict[str, set[str]]:
     return index
 
 
+def employee_index(q) -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Enabled users by email and by unique display name (case-insensitive)."""
+    by_email: dict[str, str] = {}
+    by_name: dict[str, set[str]] = {}
+    for row in q.all("SELECT email,name FROM users WHERE enabled=1"):
+        email = row["email"].casefold()
+        by_email[email] = row["email"]
+        by_name.setdefault(row["name"].casefold(), set()).add(row["email"])
+    return by_email, by_name
+
+
+def match_employee(by_email, by_name, names_by_email, email_value: str, name_value: str, *, line: int) -> str:
+    email = (email_value or "").strip().lower()
+    name = (name_value or "").strip()
+    if email:
+        if email not in by_email:
+            fail(422, f"Row {line}: employee_email is not an enrolled user")
+        # Enrolled email is authoritative. Name-only matching is used when email is blank.
+        return by_email[email]
+    if not name:
+        fail(422, f"Row {line}: employee_email or a unique employee_name is required")
+    matches = by_name.get(name.casefold(), set())
+    if len(matches) != 1:
+        fail(422, f"Row {line}: employee_name is unknown or ambiguous; supply employee_email")
+    return next(iter(matches))
+
+
 def parse(q, raw) -> list[dict]:
     if not isinstance(raw, str) or not raw.strip() or len(raw) > MAX_BYTES:
         fail(422, "Choose a CSV under 2 MB")
@@ -58,6 +85,8 @@ def parse(q, raw) -> list[dict]:
     if reader.fieldnames != COLUMNS:
         fail(422, "Use the original WOS row-based schedule CSV header: " + ",".join(COLUMNS))
     stations = station_index(q)
+    by_email, by_name = employee_index(q)
+    names_by_email = {row["email"]: row["name"] for row in q.all("SELECT email,name FROM users WHERE enabled=1")}
     groups: dict[tuple, dict[str, list[str]]] = {}
     for line, row in enumerate(reader, 2):
         if line > MAX_ROWS + 1:
@@ -68,7 +97,7 @@ def parse(q, raw) -> list[dict]:
             continue
         if row["assignment_category"].strip().lower() != "operator":
             fail(422, f"Row {line}: only operator rows are supported; driver/other categories must be imported separately")
-        email = row["employee_email"].strip().lower()
+        email = match_employee(by_email, by_name, names_by_email, row["employee_email"], row["employee_name"], line=line)
         matches = stations.get(row["station_key"].strip().casefold(), set())
         if len(matches) != 1:
             fail(422, f"Row {line}: station_key is unknown or ambiguous")
@@ -199,8 +228,11 @@ def split_roster(q, raw):
     operators = 0
     duties = []
     from app.domains.completion import DUTY_CATEGORIES
+
     categories = {x.casefold(): x for x in DUTY_CATEGORIES}
     stations = station_index(q)
+    by_email, by_name = employee_index(q)
+    names_by_email = {row["email"]: row["name"] for row in q.all("SELECT email,name FROM users WHERE enabled=1")}
     for i, row in enumerate(reader, 2):
         if i > MAX_ROWS + 1 or None in row or any(v is None for v in row.values()):
             fail(422, f"Row {i}: malformed or oversized roster")
@@ -225,7 +257,17 @@ def split_roster(q, raw):
             fail(422, f"Row {i}: date/time must be ISO date and HH:MM")
         if end <= start:
             end += timedelta(days=1)
-        duties.append({"email": row["employee_email"].strip().lower(), "category": categories[category], "start": wall(start), "end": wall(end), "location": next(iter(matches)) if key else None, "notes": row["notes"].strip()})
+        email = match_employee(by_email, by_name, names_by_email, row["employee_email"], row["employee_name"], line=i)
+        duties.append(
+            {
+                "email": email,
+                "category": categories[category],
+                "start": wall(start),
+                "end": wall(end),
+                "location": next(iter(matches)) if key else None,
+                "notes": row["notes"].strip(),
+            }
+        )
     if not operators and not duties:
         fail(422, "No assignments found")
     return (parse(q, buffer.getvalue()) if operators else []), duties

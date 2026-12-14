@@ -8,6 +8,7 @@ disposable PostgreSQL database (the public schema is dropped and recreated per t
 import io
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,7 @@ C = {
     "bridge_secret": "b" * 40,
     "domains": ["example.test"],
     "logout": "",
+    "pdf_preview_command": shutil.which("pdftoppm") or "/usr/bin/pdftoppm",
 }
 PG = os.environ.get("SLIOPS_TEST_DATABASE_URL")
 USERS = [

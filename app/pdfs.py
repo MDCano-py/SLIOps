@@ -16,7 +16,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from app.core.validation import fail
+from app.core.validation import fail, need
 
 # Bump when the generic layout changes; every export row records the renderer that produced it.
 RENDERER_VERSION = "record-v1"
@@ -252,25 +252,35 @@ def preview_page(raw, page, scanner, *, command="/usr/bin/pdftoppm"):
     }
 
 
+SAFETY_LAYOUTS = {
+    "bol": "bol-v1",
+    "jsa_full": "jsa-full-v1",
+    "jsa_lite": "jsa-lite-v1",
+    "swp": "swp-v1",
+}
+
+
 def renderer_for(record):
     if record["kind"] == "handover":
         return "handover-v1"
     if record["kind"] == "form":
         return "structured-form-v1"
     if record["kind"] == "safety_form":
-        return "safety-form-v1"
+        key = (record.get("payload") or {}).get("form_key")
+        return SAFETY_LAYOUTS.get(key, "safety-form-v1")
     return RENDERER_VERSION
 
 
-def render_safety_form(record):
-    """Pinned safety-form layout. The definition snapshot supplies the labels; this is not a substitute template."""
+def render_safety_form(record, layout: str | None = None):
+    """Pinned form-specific safety layout. Definition snapshot supplies labels; layout id is retained on export."""
     buf = io.BytesIO()
     styles = getSampleStyleSheet()
     payload = record["payload"]
+    layout = layout or renderer_for(record)
     banners = {
         "bol": "BILL OF LADING",
-        "jsa_full": "VARIANT: FULL",
-        "jsa_lite": "VARIANT: LITE — this is not a full job safety analysis",
+        "jsa_full": "JOB SAFETY ANALYSIS — FULL",
+        "jsa_lite": "JOB SAFETY ANALYSIS — LITE (not a full JSA)",
         "swp": "SAFE WORK PERMIT",
     }
 
@@ -280,7 +290,7 @@ def render_safety_form(record):
     story = [
         Paragraph(escape(banners.get(payload.get("form_key"), "SAFETY FORM")), styles["Title"]),
         Paragraph(escape(record["title"]), styles["Heading1"]),
-        para(f"SLIOps | {record['id']} | Revision {record['revision']} | {record['state']} | Layout safety-form-v1"),
+        para(f"SLIOps | {record['id']} | Revision {record['revision']} | {record['state']} | Layout {layout}"),
         para(
             f"Schema {payload.get('schema_id')} version {payload.get('schema_version')} | "
             f"Hash {payload.get('schema_hash')} | Approval {payload.get('approval_reference') or 'not published'}"
@@ -326,10 +336,12 @@ def render_versioned_record(record, version):
     """Render supported immutable layout versions, including published safety-form revisions."""
     if version == RENDERER_VERSION:
         return render_record(record)
-    if version == "safety-form-v1":
-        if renderer_for(record) != version:
-            fail(422, "Renderer does not match record kind")
-        return render_safety_form(record)
+    if version in {"safety-form-v1", *SAFETY_LAYOUTS.values()}:
+        need(record["kind"] == "safety_form", "Renderer does not match record kind")
+        current = renderer_for(record)
+        # Historical safety-form-v1 exports remain readable; new exports pin the form-specific layout.
+        need(version == current or version == "safety-form-v1", "Renderer does not match record kind")
+        return render_safety_form(record, layout=version if version != "safety-form-v1" else current)
     if version not in ("handover-v1", "structured-form-v1"):
         fail(422, "Unsupported renderer version")
     if renderer_for(record) != version:

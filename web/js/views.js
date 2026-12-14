@@ -125,6 +125,9 @@ function home() {
     (state.notices.length
       ? `<div class="notice">${state.notices.length} mandatory notice(s) awaiting acknowledgement ${primary("Review notices", "notices")}</div>`
       : "") +
+    (state.workspaceTruncated
+      ? `<div class="notice">Workspace loaded ${esc(state.workspaceLoaded)} recent records (bounded). Use Search for older items.</div>`
+      : "") +
     `<div class="grid three">${[
       ["My Work", unread()],
       ["Documents", toSign],
@@ -427,7 +430,9 @@ const requests = () =>
     "Collaborative vendor cases and submitted requests.",
     primary("Request vendor", "new-vendor") +
       (has("ap", "vendor_reviewer", "high_admin") ? button("Vendor registry", "registry-list") : "") +
-      (has("ap", "high_admin") ? button("Record registry source", "registry-new") : ""),
+      (has("ap", "high_admin")
+        ? button("Record registry source", "registry-new") + button("Import registry extract", "registry-import")
+        : ""),
   ) +
   card(
     "Vendor onboarding",

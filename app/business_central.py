@@ -16,7 +16,6 @@ from app.core.db import now, uid
 from app.core.records import audit
 from app.core.validation import fail, need, text
 
-
 STATUSES = {"present", "not_eligible", "requires_review", "unknown", "unavailable", "stale", "mismatch"}
 
 

@@ -352,6 +352,35 @@ export const ACTIONS = {
       "Source registry record saved",
     );
   },
+  "registry-import"() {
+    modal(
+      "Import reviewed vendor registry extract",
+      `<p class="hint">Paste a JSON array of reviewed rows (name, source, source_ref, source_recorded_at, evidence). Dry-run first; apply never activates vendors.</p>
+      <form id="registry-import-form" class="form"><div class="wide"><label for="registry-rows">Rows JSON</label><textarea id="registry-rows" required></textarea></div>
+      <div class="btnrow"><button type="submit">Preview import</button></div></form>`,
+    );
+    $("#registry-import-form").onsubmit = (event) => {
+      event.preventDefault();
+      mutate(async () => {
+        const rows = JSON.parse($("#registry-rows").value);
+        const preview = await post("/vendors/registry/import", { rows }, { key: newKey() });
+        if (
+          !confirm(
+            `Preview: ${preview.new} new, ${preview.update} updates. Apply this fingerprint?\n${preview.fingerprint}`,
+          )
+        )
+          return;
+        await post(
+          "/vendors/registry/import",
+          { rows, apply: true, fingerprint: preview.fingerprint },
+          { key: newKey() },
+        );
+        await close();
+        await reload();
+        toast("Registry import applied (vendors remain inactive)");
+      });
+    };
+  },
   async "registry-list"() {
     const page = await get("/vendors/registry?limit=100");
     modal(

@@ -15,7 +15,6 @@ from app.core.idempotency import claim
 from app.core.records import audit, save
 from app.core.validation import need, text
 
-
 SUPPORTED = {
     "cr_shift_logs": "shift_log",
     "cr_handovers": "handover",
@@ -41,7 +40,9 @@ def register(api, ctx):
             if held.replay:
                 return held.replay
             q.lock("native-migration")
-            change_reference = text(b.get("change_reference") or b.get("approval_reference") or "preview", "Change reference", 500)
+            change_reference = text(
+                b.get("change_reference") or b.get("approval_reference") or "preview", "Change reference", 500
+            )
             prepared = []
             keys = set()
             for row in rows:
@@ -72,7 +73,9 @@ def register(api, ctx):
             for item in prepared:
                 key = (item["source_table"], item["source_id"], item["source_sha256"])
                 if key in prior:
-                    dispositions.append({**item, "disposition": "duplicate", "native_id": prior[key]["native_id"], "detail": "already imported"})
+                    dispositions.append(
+                        {**item, "disposition": "duplicate", "native_id": prior[key]["native_id"], "detail": "already imported"}
+                    )
                 else:
                     dispositions.append({**item, "disposition": "new", "native_id": None, "detail": "ready"})
             summary = {

@@ -25,6 +25,8 @@ export const state = {
   busy: false,
   version: null, // Last /sync version this workspace rendered.
   stale: false, // Server changed while a dialog was open.
+  workspaceTruncated: false,
+  workspaceLoaded: 0,
 };
 
 // ------------------------------------------------------------------ roles
@@ -145,16 +147,23 @@ export const get = async (p) => (await api(p)).json();
 export const post = async (p, b, opts) => (await api(p, "POST", b, opts)).json();
 export const put = async (p, b, opts) => (await api(p, "PUT", b, opts)).json();
 
-/** Load every record visible to this user, page by page. */
-export async function loadRecords(maxPages = 40) {
+/** Load permission-filtered workspace records with a hard page budget (never unbounded). */
+export async function loadRecords(maxPages = 20) {
   const out = [];
   let cursor = "";
+  let truncated = false;
   for (let i = 0; i < maxPages; i++) {
-    const page = await get(`/records?limit=500${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
+    const page = await get(`/records?limit=200${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
     out.push(...page.items);
-    if (!page.next_cursor) break;
+    if (!page.next_cursor) {
+      truncated = false;
+      break;
+    }
     cursor = page.next_cursor;
+    truncated = i === maxPages - 1;
   }
+  state.workspaceTruncated = truncated;
+  state.workspaceLoaded = out.length;
   return out;
 }
 
