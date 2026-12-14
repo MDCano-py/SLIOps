@@ -302,10 +302,14 @@ SAFETY_LAYOUTS = {
 
 
 def renderer_for(record):
+    if record["kind"] == "vendor":
+        return "vendor-intake-v1"
     if record["kind"] == "handover":
         return "handover-v1"
     if record["kind"] == "form":
-        return "structured-form-v1"
+        from app.request_attachments import PHOTO_FORMS
+
+        return "request-form-v2" if record["payload"].get("form_type") in PHOTO_FORMS else "structured-form-v1"
     if record["kind"] == "safety_form":
         key = (record.get("payload") or {}).get("form_key")
         return SAFETY_LAYOUTS.get(key, "safety-form-v1")
@@ -378,6 +382,16 @@ def render_versioned_record(record, version):
     """Render supported immutable layout versions, including published safety-form revisions."""
     if version == RENDERER_VERSION:
         return render_record(record)
+    if version == "request-form-v2":
+        need(record["kind"] == "form", "Renderer does not match record kind")
+        from app.request_pdf import render_request_pdf
+
+        return render_request_pdf(record)
+    if version == "vendor-intake-v1":
+        need(record["kind"] == "vendor", "Renderer does not match record kind")
+        from app.vendor_pdf import render_vendor_pdf
+
+        return render_vendor_pdf(record)
     if version in {"safety-form-v1", *SAFETY_LAYOUTS.values()}:
         need(record["kind"] == "safety_form", "Renderer does not match record kind")
         current = renderer_for(record)
@@ -386,7 +400,7 @@ def render_versioned_record(record, version):
         return render_safety_form(record, layout=version if version != "safety-form-v1" else current)
     if version not in ("handover-v1", "structured-form-v1"):
         fail(422, "Unsupported renderer version")
-    if renderer_for(record) != version:
+    if not (record["kind"] == "form" and version == "structured-form-v1") and renderer_for(record) != version:
         fail(422, "Renderer does not match record kind")
     from app.catalog import HANDOVER
 

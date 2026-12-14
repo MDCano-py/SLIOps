@@ -41,6 +41,23 @@ function workspaceShell(title, subtitle, body) {
     ${body}</div>`;
 }
 
+function photoFields(p) {
+  return `<div class="wide stack"><label for="request-photos">Photographs (JPEG / PNG, up to 5 MB each)</label>
+    <input id="request-photos" type="file" accept="image/jpeg,image/png" multiple>
+    <p class="hint">Choose photos or use your device camera. Upload to store a private copy on the server. Selected files are also uploaded when you submit.</p>
+    <button type="button" id="upload-photos">Upload selected photos</button>
+    <div id="saved-photos" aria-live="polite">${photoLinks(p.photos || [], p._id, p._revision)}</div></div>`;
+}
+
+function photoLinks(photos, id, revision) {
+  return photos
+    .map(
+      (p) =>
+        `<p><a target="_blank" rel="noopener" href="/api/records/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}?revision=${encodeURIComponent(revision)}">${esc(p.filename)}</a> · Stored</p>`,
+    )
+    .join("");
+}
+
 function workOrderForm(p = {}) {
   return `<form id="request-form" class="entry stack" data-kind="form" data-form-type="work_order" data-id="${esc(p._id || "")}" data-revision="${p._revision || ""}" data-key="${newKey()}">
     <section class="card stack"><h2>1 · Where and what</h2><div class="fieldgrid">
@@ -57,7 +74,7 @@ function workOrderForm(p = {}) {
       <p class="hint">If the asset is missing from MaintainX, describe it here so Operations can create the correct record.</p>
     </section>
     <section class="card stack"><h2>2 · Attachments</h2>
-      <p class="hint">Photograph references are stored with the record after submission. Add filenames or notes for photos already captured on the device.</p>
+      ${photoFields(p)}
       ${area("Attachment notes", "attachment_notes", p.attachment_notes || "")}
     </section>
     <div class="btnrow"><button type="submit" value="draft" formnovalidate>Save draft</button>
@@ -78,6 +95,7 @@ function partsForm(p = {}) {
       <div id="partRows">${partRows(p.lines)}</div>
       ${button("Add part line", "request-add-part")}
       <p class="hint">Include part numbers, quantities and serials when known. Clear photos speed fulfillment.</p>
+      ${photoFields(p)}
       ${area("Attachment / photo notes", "attachment_notes", p.attachment_notes || "")}
     </section>
     <div class="btnrow"><button type="submit" value="draft" formnovalidate>Save draft</button>
@@ -129,6 +147,7 @@ function payloadFromRecord(r) {
   return {
     _id: r?.id || "",
     _revision: r?.revision || "",
+    photos: p.photos || [],
     location_id: p.location_id || loc?.id || "",
     asset_id: p.asset_id || "",
     priority: fields.Priority || p.priority || "MEDIUM",
@@ -230,7 +249,6 @@ function collectRequest(f) {
       location_id: fd.get("location_id") || "",
       asset_id: fd.get("asset_id") || "",
       lines,
-      external: { maintainx_status: "not_submitted", maintainx_wo_id: "" },
     },
   };
 }
@@ -242,6 +260,8 @@ async function persistRequest(f, recordState) {
   const r = id ? await put("/records/" + id, body) : await post("/records", body, { key: f.dataset.key });
   f.dataset.id = r.id;
   f.dataset.revision = r.revision;
+  if (f.querySelector("#saved-photos"))
+    f.querySelector("#saved-photos").innerHTML = photoLinks(r.payload.photos || [], r.id, r.revision);
   if (f.autosaver?.dirty) f.buffer();
   else forget(f.dataset.key);
   return upsert(r);
@@ -252,6 +272,9 @@ async function loadAssets(f) {
   const selectEl = f.querySelector("#asset_id");
   if (!selectEl) return;
   const selected = selectEl.dataset.selected || selectEl.value;
+  delete selectEl.dataset.selected;
+  const generation = (f.assetGeneration || 0) + 1;
+  f.assetGeneration = generation;
   const locId = f.querySelector("#location_id")?.value;
   selectEl.innerHTML = `<option value="">Entire site / unknown</option>`;
   if (!locId) {
@@ -261,6 +284,7 @@ async function loadAssets(f) {
   if (status) status.textContent = "Loading assets…";
   try {
     const x = await get("/operations/assets/" + encodeURIComponent(locId));
+    if (generation !== f.assetGeneration) return;
     for (const a of x.assets || []) {
       const opt = document.createElement("option");
       opt.value = a.id;
@@ -273,7 +297,46 @@ async function loadAssets(f) {
         ? "Assets loaded from MaintainX snapshot."
         : "No assets mapped for this site.";
   } catch {
-    if (status) status.textContent = "Assets unavailable. Continue with site-wide request.";
+    if (status && generation === f.assetGeneration)
+      status.textContent = "Assets unavailable. Continue with site-wide request.";
+  }
+}
+
+async function uploadPhotos(f) {
+  const input = f.querySelector("#request-photos");
+  const files = Array.from(input?.files || []);
+  if (!files.length) return;
+  for (const file of files) {
+    if (!file.size || file.size > 5000000) throw new Error("Choose photos under 5 MB each.");
+    if (!["image/jpeg", "image/png"].includes(file.type)) throw new Error("Choose JPEG or PNG photos.");
+  }
+  // Flush prior writes before the upload revision changes. Freeze inputs while awaiting the server.
+  await f.autosaver.flush();
+  if (!f.dataset.id) await persistRequest(f, "draft");
+  const controls = [...f.querySelectorAll("input,select,textarea,button")].filter((el) => !el.disabled);
+  controls.forEach((el) => (el.disabled = true));
+  try {
+    for (const file of files) {
+      const photo = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(new Error("Could not read photo"));
+        reader.readAsDataURL(file);
+      });
+      const r = upsert(
+        await post(`/records/${f.dataset.id}/photos`, {
+          revision: Number(f.dataset.revision),
+          filename: file.name,
+          photo,
+        }),
+      );
+      f.dataset.revision = r.revision;
+      f.querySelector("#saved-photos").innerHTML = photoLinks(r.payload.photos || [], r.id, r.revision);
+    }
+    input.value = "";
+    forget(f.dataset.key);
+  } finally {
+    controls.forEach((el) => (el.disabled = false));
   }
 }
 
@@ -283,11 +346,24 @@ function bindRequestForm(f) {
   const status = f.querySelector(".autosave");
   f.autosaver = new Autosaver(async () => persistRequest(f, "draft"), status);
   f.buffer = () => {
-    stash(f, "request", state.cat.forms[f.dataset.formType].title, snapshot(f), { type: f.dataset.formType });
+    stash(f, "request", state.cat.forms[f.dataset.formType].title, snapshot(f), {
+      type: f.dataset.formType,
+      rows: f.querySelectorAll('[data-row="part"]').length,
+    });
     f.autosaver.touch();
   };
-  f.addEventListener("input", () => f.buffer());
-  f.addEventListener("change", () => f.buffer());
+  f.addEventListener("input", (e) => {
+    if (e.target.type !== "file") f.buffer();
+  });
+  f.addEventListener("change", (e) => {
+    if (e.target.type !== "file") f.buffer();
+  });
+  f.querySelector("#upload-photos")?.addEventListener("click", () =>
+    mutate(async () => {
+      await uploadPhotos(f);
+      toast("Photos saved to server");
+    }),
+  );
   f.querySelector("#location_id")?.addEventListener("change", () => {
     f.loadingAsset = loadAssets(f);
     f.buffer();
@@ -314,6 +390,7 @@ function bindRequestForm(f) {
     const next = e.submitter?.value || "submitted";
     mutate(async () => {
       await f.autosaver.flush();
+      await uploadPhotos(f);
       await persistRequest(f, next);
       toast(next === "draft" ? "Draft saved" : "Request submitted");
       if (next !== "draft") {
@@ -325,7 +402,7 @@ function bindRequestForm(f) {
       }
     });
   });
-  loadAssets(f);
+  f.loadingAsset = loadAssets(f);
 }
 
 export function openRequestWorkspace(formType, record = null, copy = null) {
@@ -334,7 +411,7 @@ export function openRequestWorkspace(formType, record = null, copy = null) {
   const about = {
     work_order:
       "Submit maintenance, repair or inspection work. Mapped MaintainX assets appear after you choose a site.",
-    parts_request: "Request parts and materials with quantities, serials and photo notes for the parts team.",
+    parts_request: "Request parts and materials with quantities, serials and uploaded photos for the parts team.",
     equipment_request: "Request equipment with business justification, quantity and needed-by date.",
     roll_off_swap: "Request a roll-off container swap with site, container and instructions.",
   };
@@ -358,7 +435,12 @@ export function openRequestWorkspace(formType, record = null, copy = null) {
     else el.removeAttribute("aria-current");
   });
   const f = $("#request-form");
-  if (copy?.values) restore(f, copy);
+  if (copy?.values) {
+    const rows = f.querySelector("#partRows");
+    if (rows && copy.meta.rows) rows.innerHTML = partRows(Array.from({ length: copy.meta.rows }, () => ({})));
+    restore(f, copy);
+  }
   bindRequestForm(f);
+  if (copy?.values) f.buffer();
   return true;
 }

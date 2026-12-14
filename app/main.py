@@ -128,6 +128,9 @@ def create_app(db, config, objects=None, policy: Policy | None = None):
 
     identity.register(api, ctx)
     records_api.register(api, ctx)
+    from app import request_attachments
+
+    request_attachments.register(api, ctx)
     control_room.register(api, ctx)
     scheduling.register(api, ctx)
     vendors.register(api, ctx)

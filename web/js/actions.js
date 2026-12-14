@@ -914,13 +914,12 @@ export const ACTIONS = {
   },
   async go(id) {
     await close();
-    const safety = $("#safety-editor");
-    if (safety?.autosaver) {
-      try {
-        await safety.autosaver.flush();
-      } catch {
-        /* keep recovery copy; navigation still proceeds */
-      }
+    if ($("#modal").open) return;
+    // Do not leave a full-page editor with unsaved work on the server.
+    const editor = $("#safety-editor") || $("#request-form");
+    if (editor?.autosaver) await editor.autosaver.flush();
+    if (editor?.querySelector("#request-photos")?.files?.length) {
+      throw new Error("Upload selected photographs or clear the file selection before leaving.");
     }
     state.requestWorkspace = null;
     state.safetyWorkspace = null;
@@ -1067,7 +1066,12 @@ export const ACTIONS = {
   async ack(id) {
     const [rid, revision] = id.split("|");
     await post("/notices/" + rid + "/ack", { revision: Number(revision) });
-    await reload();
+    // Acknowledging a notice must not replace a full-page request/safety editor.
+    if ($("#request-form") || $("#safety-editor")) {
+      await refresh();
+    } else {
+      await reload();
+    }
     if (state.notices.length) notices();
     else await close();
     toast("Acknowledgement recorded");
@@ -1107,28 +1111,26 @@ export const ACTIONS = {
 
   "new-vendor"(_id, copy) {
     const token = copy?.token || newKey();
-    const min = state.cat.policy.vendor_distinct_contributors;
-    formModal(
+    const email = state.me.email;
+    modal(
       "New vendor case",
-      field("Company name", "title", "", "text", true) +
-        select("Sections 1 & 5 contributor", "owner1", people(), state.me.email) +
-        [2, 3, 4].map((i) => select("Section " + i + " contributor", "owner" + i, people())).join("") +
-        select("Authorized reviewer", "reviewer", people("vendor_reviewer")) +
-        select("Accounts Payable", "ap", people("ap")) +
-        `<p class="wide hint">Select ${min} different contributors. The requester and contributors cannot approve this case.</p><span class="wide autosave" aria-live="polite"></span>`,
-      (fd, key) =>
-        post(
-          "/vendor",
-          {
-            title: fd.get("title"),
-            owners: [1, 2, 3, 4].map((i) => fd.get("owner" + i)),
-            reviewer: fd.get("reviewer"),
-            ap: fd.get("ap"),
-          },
-          { key },
-        ).then(() => forget(key)),
-      "Vendor case created",
-      token,
+      `<form id="generic" class="fieldgrid">${field("Company name", "title", "", "text", true)}
+      <p class="wide hint">Complete the entire form yourself or assign individual sections. The intake opens after creating your draft.</p>
+      ${select("Sections 1 & 5 contributor", "owner1", people(), email)}
+      ${[2, 3, 4].map((i) => select("Section " + i + " contributor", "owner" + i, people(), email)).join("")}
+      ${select(
+        "Authorized reviewer",
+        "reviewer",
+        people("vendor_reviewer").filter((u) => u.value !== email),
+      )}
+      ${select(
+        "Accounts Payable",
+        "ap",
+        people("ap").filter((u) => u.value !== email),
+      )}
+      <p class="wide hint">Reviewer and AP must be independent of all contributors and the requester.</p>
+      <span class="wide autosave" aria-live="polite"></span>
+      <div class="wide"><button class="primary">Create draft &amp; open form</button></div></form>`,
     );
     const form = $("#generic");
     form.dataset.key = token;
@@ -1137,18 +1139,61 @@ export const ACTIONS = {
       stash(form, "vendor-setup", "Vendor case · " + (form.elements.title.value || "New request"), snapshot(form));
     form.addEventListener("input", buffer);
     form.addEventListener("change", buffer);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      return mutate(async () => {
+        const r = upsert(
+          await post(
+            "/vendor",
+            {
+              title: fd.get("title"),
+              owners: [1, 2, 3, 4].map((i) => fd.get("owner" + i)),
+              reviewer: fd.get("reviewer"),
+              ap: fd.get("ap"),
+            },
+            { key: token },
+          ),
+        );
+        forget(token);
+        vendorView(r);
+        toast("Vendor draft created — complete the assigned sections");
+      });
+    };
   },
   vendor: (id) => vendorView(rec(id)),
+  async "vendor-save-all"() {
+    await mutate(async () => {
+      for (const section of document.querySelectorAll("#modal [data-section]")) {
+        await section.autosaver?.flush();
+      }
+      toast("Vendor drafts saved to server");
+    });
+  },
+  async "vendor-submit-all"(rid) {
+    await mutate(async () => {
+      const versions = {};
+      for (const section of document.querySelectorAll("#modal [data-section]")) {
+        await section.autosaver?.flush();
+        versions[section.dataset.section] = section.vendorVersion();
+      }
+      upsert(await post(`/vendor/${rid}/submit-owned`, { versions }));
+      await reload(() => vendorView(rec(rid)));
+      toast("Your sections submitted");
+    });
+  },
   async "vendor-submit"(id) {
     const [rid, i] = id.split("|");
-    const el = $("#vendor-" + i);
     await mutate(async () => {
-      await el.autosaver?.flush();
+      // Reopening the dialog after a submission must not discard edits in other sections.
+      for (const section of document.querySelectorAll("#modal [data-section]")) {
+        await section.autosaver?.flush();
+      }
       const current = rec(rid);
       upsert(
         await post("/vendor/" + rid + "/section", {
           index: Number(i),
-          section_version: current.payload.sections[Number(i)].version || 1,
+          section_version: $("#vendor-" + i).vendorVersion(),
           value: vendorValue(current, Number(i)),
           submit: true,
         }),

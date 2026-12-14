@@ -9,7 +9,7 @@ const matches = (d) => {
   if (!d || Date.now() - d.at > maxAge) return false;
   if (d.id && !rec(d.id)) return false;
   if (d.kind === "document") return has("legal", "admin", "high_admin");
-  if (d.kind === "vendor-setup" || d.kind === "form" || d.kind === "safety") return true;
+  if (d.kind === "vendor-setup" || d.kind === "form" || d.kind === "safety" || d.kind === "request") return true;
   if (!ops() || state.notices.length) return false;
   return !["shift", "sop"].includes(d.kind) || manage();
 };

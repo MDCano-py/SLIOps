@@ -143,8 +143,9 @@ class Policy:
 
         # CONFIRMED: a published shift has exactly three operators (drafts may be partial).
         self.shift_operators = integer("SLIOPS_SHIFT_OPERATORS", 3)
-        # CONFIRMED: four distinct vendor contributors (sections 1&5, 2, 3, 4); reviewer then AP.
-        self.vendor_distinct_contributors = integer("SLIOPS_VENDOR_DISTINCT_CONTRIBUTORS", 4)
+        # One to four contributors may own the four section groups; reviewer then AP.
+        # Retain the catalog field for older clients; ignore the obsolete environment setting.
+        self.vendor_distinct_contributors = 1
         # UNRESOLVED (shift continuity): how far back before an operator's assignment they may
         # read Shift Log history for the sites they are assigned to. 0 = only events inside the
         # assignment window (the 2.0 Corrective rule).

@@ -32,11 +32,17 @@ def validate_form(ctx, q, u, p, state, old):
         text(p["location_id"], "location_id", 80, False)
     if p.get("asset_id"):
         text(p["asset_id"], "asset_id", 120, False)
-    if p.get("external") is not None:
-        need(isinstance(p["external"], dict), "Invalid external submission status")
-        for key in ("maintainx_status", "maintainx_wo_id"):
-            if key in p["external"]:
-                text(str(p["external"].get(key) or ""), key, 120, False)
+    # Attachments and integration status are server-owned; generic client writes cannot
+    # attach an arbitrary object key or claim a remote work order was created.
+    previous = old["payload"] if old else {}
+    if "photos" in p:
+        need(p["photos"] == previous.get("photos", []), "Photos must be uploaded through the photo service")
+    if "photos" in previous:
+        p["photos"] = previous["photos"]
+    if p["form_type"] == "work_order":
+        p["external"] = previous.get("external", {"maintainx_status": "not_submitted", "maintainx_wo_id": ""})
+    else:
+        p.pop("external", None)
     return []
 
 

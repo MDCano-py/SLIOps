@@ -24,7 +24,19 @@ document.addEventListener("click", async (e) => {
       return;
     }
   }
-  if (b.dataset.act === "apply-updates") return applyUpdates();
+  if (b.dataset.act === "apply-updates") {
+    const editor = $("#request-form") || $("#safety-editor");
+    if (editor) {
+      try {
+        await editor.autosaver?.flush();
+        info("Your editor remains open. Return to Forms to refresh the list.");
+      } catch (err) {
+        showError(err);
+      }
+      return;
+    }
+    return applyUpdates();
+  }
   handle(b.dataset.act, b.dataset.id || "", e);
 });
 
@@ -50,6 +62,11 @@ $("#bell").onclick = () => modal("Notifications", notificationRows());
 $("#logout").onclick = () =>
   mutate(async () => {
     await flushLog();
+    for (const editor of document.querySelectorAll("#request-form, #safety-editor, [data-section]")) {
+      await editor.autosaver?.flush();
+    }
+    if ($("#request-photos")?.files?.length)
+      throw new Error("Upload selected photographs or clear them before signing out.");
     const result = await post("/logout", {});
     clearBuffers(true);
     location.href = result.redirect;
@@ -57,6 +74,7 @@ $("#logout").onclick = () =>
 
 window.addEventListener("beforeunload", (e) => {
   if (
+    $("#request-photos")?.files?.length ||
     [...document.querySelectorAll("form.entry, [data-section], #safety-editor, #doc-form, #generic")].some(
       (f) => f.autosaver?.pending || f.unprotected,
     )
@@ -82,6 +100,8 @@ async function sync() {
     if (!changed) return;
     if (
       $("#modal").open ||
+      state.requestWorkspace ||
+      state.safetyWorkspace ||
       state.busy ||
       $("#content form.entry")?.autosaver?.pending ||
       $("#content form.entry")?.contains(document.activeElement)

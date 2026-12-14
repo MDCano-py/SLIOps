@@ -574,6 +574,10 @@ function recordDetails(r) {
   return (
     (submitted_by ? `<p>Submitted by ${esc(submitted_by.name)} · ${esc(fmt(submitted_by.at))}</p>` : "") +
     detail(r.kind === "form" ? p.fields : fields) +
+    (r.kind === "form" && p.lines?.length ? `<h3>Requested parts</h3>${detail(p.lines)}` : "") +
+    (r.kind === "form" && p.photos?.length
+      ? `<h3>Photographs</h3>${p.photos.map((photo) => `<p><a target="_blank" rel="noopener" href="/api/records/${encodeURIComponent(r.id)}/photos/${encodeURIComponent(photo.id)}?revision=${r.revision}">${esc(photo.filename)}</a></p>`).join("")}`
+      : "") +
     (p.prefill_sources ? `<details><summary>Sources</summary>${detail(p.prefill_sources)}</details>` : "")
   );
 }
@@ -723,7 +727,7 @@ export function vendorView(r) {
     r.title,
     `<p>${badge(p.stage.replaceAll("_", " "))} Business Central: ${esc(p.erp_status)}${r.redacted ? " · Some details are restricted for your role." : ""}</p>${
       p.return_reason ? `<div class="notice">Returned: ${esc(p.return_reason)}</div>` : ""
-    }${p.sections
+    }${p.sections.some(editing) ? `<div class="btnrow">${button("Save my drafts", "vendor-save-all", r.id)}${primary("Submit my sections", "vendor-submit-all", r.id)}</div>` : ""}${p.sections
       .map((s, i) =>
         card(
           s.label,
@@ -743,21 +747,24 @@ export function vendorView(r) {
   // Each section autosaves against its own version, so contributors never block each other.
   for (const el of document.querySelectorAll("#modal [data-section]")) {
     const i = Number(el.dataset.section);
+    let version = r.payload.sections[i].version || 1;
+    let pending = null;
     const saver = new Autosaver(
       async () => {
-        const current = rec(r.id).payload.sections[i];
-        upsert(
-          await post(`/vendor/${r.id}/section`, {
-            index: i,
-            section_version: current.version || 1,
-            value: vendorValue(r, i, el),
-            submit: false,
-          }),
-        );
+        // Retry the exact prior payload if a response was lost. Never silently overwrite a newer draft.
+        pending ||= { index: i, section_version: version, value: vendorValue(r, i, el), submit: false };
+        const saved = await post(`/vendor/${r.id}/section`, pending);
+        version = saved.payload.sections[i].version;
+        if (!rec(r.id) || saved.revision >= rec(r.id).revision) upsert(saved);
+        const changed = JSON.stringify(pending.value) !== JSON.stringify(vendorValue(r, i, el));
+        pending = null;
+        if (changed) saver.touch();
       },
       $("#vendor-status-" + i),
     );
     el.autosaver = saver;
+    el.vendorVersion = () => version;
+    saver.status("Draft stored on server", "published");
     el.addEventListener("input", () => saver.touch());
     el.addEventListener("change", () => saver.touch());
     onClose(() => (el.isConnected ? saver.flush() : undefined));

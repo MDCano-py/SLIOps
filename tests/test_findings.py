@@ -79,8 +79,9 @@ class ReviewFindings(Base):
 
     # 6. Assign every vendor section to the same person ----------------------------
     def test_vendor_workflow_policy(self):
-        self.vendor(owners=("employee",) * 4, code=422)  # Confirmed: four distinct contributors.
-        self.vendor(owners=("employee", "employee", "op", "op2"), code=422)
+        solo = self.vendor(owners=("employee",) * 4)
+        self.assertEqual(self.complete_vendor(solo["id"], owners=("employee",) * 4)["payload"]["stage"], "review")
+        self.vendor(owners=("employee", "employee", "op", "op2"))
         self.vendor(reviewer="review", ap="review", code=422)
         self.vendor(owners=("employee", "review", "op2", "op3"), code=422)  # Reviewer may not contribute.
         self.vendor()
