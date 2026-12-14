@@ -309,3 +309,26 @@ def sync_status(q):
         (os.environ.get("MAINTAINX_ORG_ID", "default"),),
     )
     return row
+
+
+def write_enabled() -> bool:
+    """Live MaintainX writes stay off until Operations/Cyber accept the write adapter."""
+    return os.environ.get("MAINTAINX_WRITE_ENABLED", "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def create_work_order(payload: dict) -> dict:
+    """Gated work-order create. Default returns a no-op status without contacting MaintainX."""
+    if not write_enabled():
+        return {
+            "status": "gated_off",
+            "maintainx_wo_id": "",
+            "detail": "MaintainX write adapter is disabled until MAINTAINX_WRITE_ENABLED is accepted.",
+        }
+    key = os.environ.get("MAINTAINX_API_KEY")
+    if not key:
+        fail("MAINTAINX_API_KEY must be configured before enabling MaintainX writes")
+    title = str(payload.get("title") or payload.get("description") or "").strip()
+    if not title:
+        fail("Work order title is required")
+    # Live create path is intentionally unimplemented until the write contract is accepted.
+    fail("MaintainX write adapter is not activated for this environment")

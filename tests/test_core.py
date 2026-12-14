@@ -151,6 +151,70 @@ class Core(Base):
         )
         self.create("form", {"form_type": "jsa", "fields": {}}, state="submitted", user="employee", code=422)
 
+    def test_request_workspaces_and_maintainx_gate(self):
+        from app.maintainx import create_work_order, write_enabled
+
+        self.assertFalse(write_enabled())
+        gated = create_work_order({"title": "Pump seal"})
+        self.assertEqual(gated["status"], "gated_off")
+        wo = self.create(
+            "form",
+            {
+                "form_type": "work_order",
+                "location_id": "loc1",
+                "fields": {
+                    "Location": "Site 1",
+                    "Asset": "",
+                    "Description": "Replace seal",
+                    "Priority": "HIGH",
+                    "Work order type": "Corrective",
+                    "Classification": "Mechanical",
+                    "Assigned team": "",
+                    "Missing asset notes": "",
+                    "Attachment notes": "",
+                },
+                "external": {"maintainx_status": "gated_off", "maintainx_wo_id": ""},
+            },
+            state="submitted",
+            user="op",
+        )
+        self.assertEqual(wo["payload"]["form_type"], "work_order")
+        parts = self.create(
+            "form",
+            {
+                "form_type": "parts_request",
+                "location_id": "loc1",
+                "fields": {
+                    "Part number": "P-1",
+                    "Description": "Gasket",
+                    "Quantity": "2",
+                    "Location": "Site 1",
+                    "Required by": "2026-12-20",
+                    "Priority": "MEDIUM",
+                    "Related work order": "",
+                    "Serial number": "",
+                    "Attachment notes": "",
+                },
+                "lines": [
+                    {"part_number": "P-1", "description": "Gasket", "quantity": "2", "serial_number": ""},
+                    {"part_number": "P-2", "description": "Bolt", "quantity": "4", "serial_number": "S1"},
+                ],
+            },
+            state="submitted",
+            user="op",
+        )
+        self.assertEqual(len(parts["payload"]["lines"]), 2)
+        self.create(
+            "form",
+            {
+                "form_type": "work_order",
+                "fields": {"Location": "Site 1", "Extra": "nope"},
+            },
+            state="submitted",
+            user="op",
+            code=422,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

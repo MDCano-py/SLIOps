@@ -52,6 +52,7 @@ import { restoreEntry } from "./forms.js";
 import { label } from "./workspace.js";
 import { workflowEditor } from "./workflows.js";
 import { openSafetyEditor, addSafetyLine, removeSafetyLine } from "./safety.js";
+import { openRequestWorkspace, isRequestWorkspace } from "./requests.js";
 
 const ROLES = [
   "employee",
@@ -340,6 +341,9 @@ export const ACTIONS = {
       const schema = state.cat.safety_schemas.find((s) => s.id === d.meta.schema);
       if (!schema) throw new Error("This form revision is no longer active. Review your saved draft.");
       return openSafetyEditor(schema, current, { amend: d.meta.amend, copy: d });
+    }
+    if (d.kind === "request" && isRequestWorkspace(d.meta?.type || d.type)) {
+      return openRequestWorkspace(d.meta?.type || d.type, current, d);
     }
     restoreEntry(d);
   },
@@ -910,6 +914,7 @@ export const ACTIONS = {
   },
   async go(id) {
     await close();
+    state.requestWorkspace = null;
     state.page = id;
     state.tab = id === "Administration" ? "Users & Roles" : id === "Forms" ? "Available forms" : "Overview";
     state.filters = {};
@@ -928,6 +933,10 @@ export const ACTIONS = {
   },
   edit(id) {
     const r = rec(id);
+    if (r.kind === "form" && isRequestWorkspace(r.payload.form_type)) {
+      openRequestWorkspace(r.payload.form_type, r);
+      return;
+    }
     modal((r.state === "draft" ? "Continue " : "Edit ") + r.title, entryForm(r.kind, r));
     attachForms();
   },
@@ -937,6 +946,10 @@ export const ACTIONS = {
     attachForms();
   },
   form(id) {
+    if (isRequestWorkspace(id)) {
+      openRequestWorkspace(id);
+      return;
+    }
     modal(state.cat.forms[id].title, entryForm("form", { payload: { form_type: id } }));
     attachForms();
   },

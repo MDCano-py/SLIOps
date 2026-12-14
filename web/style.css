@@ -1208,6 +1208,14 @@ details summary {
   cursor: pointer;
   font-weight: 600;
 }
+.request-workspace .crumb {
+  margin: 0 0 4px;
+  color: var(--muted, var(--ink));
+  font-size: 13px;
+}
+.request-workspace .card h2 {
+  margin-top: 0;
+}
 .multipicker {
   display: grid;
   gap: 8px;

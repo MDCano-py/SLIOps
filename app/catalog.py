@@ -44,14 +44,52 @@ HANDOVER = [
 FORMS = {
     "equipment_request": {
         "title": "Equipment Request",
-        "fields": ["Equipment", "Business reason", "Needed by", "Location", "Quantity"],
+        "workspace": True,
+        "fields": [
+            "Equipment",
+            "Business reason",
+            "Needed by",
+            "Location",
+            "Quantity",
+            "Priority",
+            "Attachment notes",
+        ],
     },
     "parts_request": {
         "title": "Parts / Material Request",
-        "fields": ["Part number", "Description", "Quantity", "Location", "Required by"],
+        "workspace": True,
+        "fields": [
+            "Part number",
+            "Description",
+            "Quantity",
+            "Location",
+            "Required by",
+            "Priority",
+            "Related work order",
+            "Serial number",
+            "Attachment notes",
+        ],
     },
-    "work_order": {"title": "Work Order Request", "fields": ["Location", "Asset", "Description", "Priority"]},
-    "roll_off_swap": {"title": "Roll Off Swap", "fields": ["Location", "Container", "Requested date", "Instructions"]},
+    "work_order": {
+        "title": "Work Order Request",
+        "workspace": True,
+        "fields": [
+            "Location",
+            "Asset",
+            "Description",
+            "Priority",
+            "Work order type",
+            "Classification",
+            "Assigned team",
+            "Missing asset notes",
+            "Attachment notes",
+        ],
+    },
+    "roll_off_swap": {
+        "title": "Roll Off Swap",
+        "workspace": True,
+        "fields": ["Location", "Container", "Requested date", "Instructions", "Priority", "Attachment notes"],
+    },
     "general": {"title": "General Request", "fields": ["Subject", "Description", "Requested date"]},
     "delivery_entry": {
         "title": "Delivery Entry",
@@ -69,7 +107,18 @@ FORMS = {
         ],
     },
 }
-OPTIONAL_FORM_FIELDS = {"Comments", "N100 lot number"}
+OPTIONAL_FORM_FIELDS = {
+    "Comments",
+    "N100 lot number",
+    "Asset",
+    "Assigned team",
+    "Missing asset notes",
+    "Attachment notes",
+    "Related work order",
+    "Serial number",
+    "Required by",
+    "Priority",
+}
 # Safety-critical forms require owner-approved exact schema and signoff before launch.
 PENDING_FORMS = {"bol": "Bill of Lading", "jsa": "Job Safety Analysis (Full/Lite)", "safe_work_permit": "Safe Work Permit"}
 

@@ -88,16 +88,21 @@ def run():
             dismiss()
             print("Safety references, conditions, recovery and approval boundary passed")
             nav("Forms")
-            act("Open form")
-            p.locator("#f0").fill("New test equipment")
-            saved("form.entry .autosave")
+            p.get_by_role("heading", name="Equipment Request", exact=True).locator("..").get_by_role(
+                "button", name="Open form"
+            ).click()
+            p.locator("#request-form #equipment").fill("New test equipment")
+            p.locator("#request-form #business_reason").fill("Parity check")
+            p.locator("#request-form #needed_by").fill("2026-12-20")
+            p.locator("#request-form #quantity").fill("2")
+            saved("#request-form .autosave")
+            assert p.locator(".request-workspace").count() == 1
             reload()
             nav("Forms")
             tab("My drafts")
             act("Continue")
-            assert p.locator("#f0").input_value() == "New test equipment"
-            dismiss()
-            nav("Forms")
+            assert p.locator("#request-form #equipment").input_value() == "New test equipment"
+            act("Back to Forms")
             p.get_by_text("Manage safety forms", exact=True).click()
             act("Review recovered forms")
             act("Inspect")
@@ -105,7 +110,7 @@ def run():
             act("Back to definitions")
             p.get_by_text("Safety form definitions", exact=True).wait_for()
             dismiss()
-            print("Server-saved request, draft reopening and revision review passed")
+            print("Server-saved request workspace, draft reopening and revision review passed")
             nav("Control Room")
             tab("Handovers")
             act("Create shift")
@@ -129,7 +134,7 @@ def run():
             p.locator("#shift_type").select_option("Day")
             for i, user in enumerate(["op", "op2", "op3"]):
                 p.locator(f"#operator{i}").select_option(user + "@example.test")
-                p.locator(f"#locations{i}").select_option("loc" + str(i + 1))
+                p.locator(f'[data-multipicker][data-key="locations{i}"] input[value="loc{i + 1}"]').check()
             saved("#modal form.entry .autosave")
             with fixture.db.tx() as q:
                 assert q.one("SELECT state FROM records WHERE kind='shift'")["state"] == "draft"
@@ -202,9 +207,9 @@ def run():
             print("Multiple employee roles, site approval and equipment hierarchy passed")
             nav("Forms")
             act("Open form", p.locator(".form-tile", has_text="Work Order Request"))
-            p.locator("#f0").select_option(label="New site")
-            p.locator('#order-assets option[value="Unit 2 / Pump"]').wait_for(state="attached")
-            dismiss()
+            p.locator("#request-form #location_id").select_option(label="New site")
+            p.locator('#request-form #asset_id option[value="b"]').wait_for(state="attached")
+            act("Back to Forms")
             nav("Control Room")
             tab("Shift Log")
             p.locator("form.entry #location").select_option(label="New site")
