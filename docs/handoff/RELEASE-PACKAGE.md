@@ -10,9 +10,9 @@ This package describes the software completion state for isolated staging. It is
 | `903d524` | FORM-01 / DOC-02 evidence |
 | `5b0e2ae` | Operational parity: recovered definitions, MaintainX WOs, delegation, BC, migration |
 | `651a840` | Evidence for operational parity |
-| _(next)_ | Release gates: form-specific PDFs, registry import, NDA routing, bounded workspace, disposable PG |
+| `8763530` | Release gates: form-specific PDFs, registry import, NDA routing, bounded workspace, disposable PG |
 
-Record the final HEAD SHA after the release-gate commit in `IMPLEMENTATION-STATUS.md`.
+Pinned engineering HEAD for this wave: `8763530`.
 
 ## Reproducible local verification
 

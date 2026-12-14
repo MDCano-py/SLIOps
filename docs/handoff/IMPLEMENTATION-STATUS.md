@@ -70,5 +70,6 @@ Engineering release gates advanced on disposable local infrastructure. Productio
 - Schedule import employee matching by enrolled email or unique name; mixed duty import preserved.
 - Bounded workspace load: 20 pages × 200 records with truncation notice.
 - Release package notes: `docs/handoff/RELEASE-PACKAGE.md`.
+- Commit: `8763530`. Dependency audit: `pip_audit -r requirements.txt` → no known vulnerabilities.
 
 Activation gates unchanged: HSE publication, Legal/Cyber external signing, live MX/BC credentials, approved migration export, explicit staging/pilot authorization. Logistics disabled.
