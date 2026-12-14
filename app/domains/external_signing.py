@@ -24,6 +24,7 @@ from app.core.notifications import notify
 from app.core.records import audit, load, save
 from app.core.validation import fail, integer, need, revision_of
 from app.pdfs import execute_signature, signature_image
+from app.release_info import ui_root
 
 ROOT = Path(__file__).resolve().parents[2]
 RESEND_SECONDS = 60
@@ -157,7 +158,10 @@ def register(api, ctx):
 
     @api.get("/external/sign", response_class=HTMLResponse)
     def page():
-        return (ROOT / "web" / "external-sign.html").read_text(encoding="utf-8")
+        path = ui_root() / "external-sign.html"
+        if not path.is_file():
+            path = ROOT / "web" / "external-sign.html"
+        return path.read_text(encoding="utf-8")
 
     @api.get("/api/external/status")
     def status():

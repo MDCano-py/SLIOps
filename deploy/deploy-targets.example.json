@@ -1,0 +1,24 @@
+{
+  "staging": {
+    "instanceId": "i-06da700356c8a9a84",
+    "artifactBucket": "REPLACE_WITH_APPROVED_PRIVATE_BUCKET",
+    "artifactPrefix": "sliops-next/staging",
+    "remoteUiScript": "/opt/sliops-v2-staging/current/deploy/remote/activate-ui.sh",
+    "remoteBackendScript": "/opt/sliops-v2-staging/current/deploy/remote/activate-backend.sh",
+    "remoteRollbackUiScript": "/opt/sliops-v2-staging/current/deploy/remote/rollback-ui.sh",
+    "remoteStatusScript": "/opt/sliops-v2-staging/current/deploy/remote/status.sh",
+    "apiCompat": "1",
+    "backendPort": 3012
+  },
+  "production": {
+    "instanceId": "i-06da700356c8a9a84",
+    "artifactBucket": "REPLACE_WITH_APPROVED_PRIVATE_BUCKET",
+    "artifactPrefix": "sliops-next/production",
+    "remoteUiScript": "/opt/sliops-v2-production/current/deploy/remote/activate-ui.sh",
+    "remoteBackendScript": "/opt/sliops-v2-production/current/deploy/remote/activate-backend.sh",
+    "remoteRollbackUiScript": "/opt/sliops-v2-production/current/deploy/remote/rollback-ui.sh",
+    "remoteStatusScript": "/opt/sliops-v2-production/current/deploy/remote/status.sh",
+    "apiCompat": "1",
+    "backendPort": 3012
+  }
+}

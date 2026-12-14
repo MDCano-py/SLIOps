@@ -18,6 +18,7 @@ from app.core.db import DB, uid
 from app.core.records import audit
 from app.domains import control_room, data, documents, identity, intelligence, records_api, scheduling, vendors, workflows
 from app.pdfs import Objects
+from app.release_info import ui_root
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("sliops")
@@ -88,11 +89,13 @@ def create_app(db, config, objects=None, policy: Policy | None = None):
         except Exception:  # Last-resort guard: never leak a traceback or a blank response.
             log.exception("Unhandled error %s %s [%s]", req.method, req.url.path, request_id)
             res = JSONResponse({"detail": f"Unexpected server error. Reference {request_id[:8]}.", "reference": request_id}, 500)
+        # Versioned UI assets are content-addressed by release id; allow immutable caching.
+        cache = "public, max-age=31536000, immutable" if req.url.path.startswith("/assets/releases/") else "no-store"
         res.headers.update(
             {
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
-                "Cache-Control": "no-store",
+                "Cache-Control": cache,
                 "Content-Security-Policy": CSP,
                 "X-Request-ID": request_id,
             }
@@ -140,11 +143,24 @@ def create_app(db, config, objects=None, policy: Policy | None = None):
     safety_forms.register(api, ctx)
     external_signing.register(api, ctx)
 
-    api.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")
+    # Prefer live UI root (symlink-friendly). Fallback keeps local/dev working without Nginx split.
+    assets_dir = ui_root()
+    if not assets_dir.is_dir():
+        assets_dir = ROOT / "web"
+    releases_env = os.environ.get("SLIOPS_UI_RELEASES", "").strip()
+    if releases_env:
+        releases_dir = Path(releases_env).expanduser()
+        if releases_dir.is_dir():
+            # Immutable /assets/releases/{id}/... — new release dirs appear without API restart.
+            api.mount("/assets/releases", StaticFiles(directory=str(releases_dir)), name="ui_releases")
+    api.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
     @api.get("/", response_class=HTMLResponse)
     def home():
-        return (ROOT / "web/index.html").read_text()
+        index = ui_root() / "index.html"
+        if not index.is_file():
+            index = ROOT / "web" / "index.html"
+        return index.read_text(encoding="utf-8")
 
     return api
 

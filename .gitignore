@@ -60,3 +60,7 @@ dist/
 .cursor/local/
 .DS_Store
 Thumbs.db
+# Deploy local artifacts (never commit packaged zips or host target secrets)
+deploy/artifacts/
+deploy/.local-dry-run/
+deploy/deploy-targets.json

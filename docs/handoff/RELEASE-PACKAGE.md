@@ -38,9 +38,13 @@ SQLite runs automatically when `SLIOPS_TEST_DATABASE_URL` is unset. Poppler (`pd
 ## Deployment artifacts (inspect before use)
 
 - `docs/STAGING-DEPLOYMENT.md` — host layout, systemd, nginx loopback, timers
+- `docs/DEPLOY-INDEPENDENT-RELEASES.md` — UI/backend/full publish via S3+SSM; LocalDryRun first
 - `docs/ROLLBACK.md` — first-install and upgrade rollback
 - `docs/handoff/DEPLOYMENT-BOUNDARY.md` — isolation rules; do not touch legacy production
 - `deploy/runtime-grants.sql` — restricted runtime role grants after schema owner migrations
+- `deploy/publish-ui.ps1`, `publish-backend.ps1`, `publish-release.ps1`, `rollback-ui.ps1`, `status.ps1`
+- `deploy/nginx-sliops-next.example.conf` — same-origin static UI + API proxy on 3012
+- `deploy/deploy-targets.example.json` — staging/production SSM + artifact bucket placeholders
 
 ## Environment (staging only — store secrets outside Git)
 

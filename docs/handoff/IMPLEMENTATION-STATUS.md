@@ -73,3 +73,17 @@ Engineering release gates advanced on disposable local infrastructure. Productio
 - Commit: `8763530`. Dependency audit: `pip_audit -r requirements.txt` → no known vulnerabilities.
 
 Activation gates unchanged: HSE publication, Legal/Cyber external signing, live MX/BC credentials, approved migration export, explicit staging/pilot authorization. Logistics disabled.
+
+### 2026-12-13 — Independent UI/backend deployment (EC2 coexistence)
+
+Refit for frontend-only, backend-only and full releases without redesigning the application. Live EC2 not modified.
+
+- PowerShell: `deploy/publish-ui.ps1`, `publish-backend.ps1`, `publish-release.ps1`, `rollback-ui.ps1`, `status.ps1` + `deploy/lib/DeployCommon.ps1`
+- Remote SSM helpers: `deploy/remote/activate-ui.sh`, `activate-backend.sh`, `rollback-ui.sh`, `status.sh`
+- Packaging: `app/deploy_packaging.py` (versioned zips, checksums, manifests, asset URL rewrite, contamination reject, atomic activate/rollback)
+- Metadata: `app/release_info.py`; `/health` and `/api/release` for StarMap collectors (frontend release, backend commit, schema version, service health)
+- FastAPI: `SLIOPS_UI_ROOT` / `SLIOPS_UI_RELEASES`; immutable Cache-Control for `/assets/releases/`; external sign HTML from UI root
+- Nginx example: `deploy/nginx-sliops-next.example.conf` (static UI + API proxy 3012); targets example `deploy/deploy-targets.example.json`
+- Docs: `docs/DEPLOY-INDEPENDENT-RELEASES.md`
+- Tests: `tests.test_deploy_packaging`
+- Production publish requires `-ApproveProduction` + `-ApprovedRevision`. Transport: private S3 + SSM. Port 3012 proposed — verify on host before go-live. Peer services preserved. Logistics disabled.

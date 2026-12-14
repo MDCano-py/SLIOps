@@ -7,6 +7,8 @@ User=sliops
 Group=sliops
 WorkingDirectory=/opt/sliops-v2-staging/current
 EnvironmentFile=/etc/sliops-v2-staging.env
+# Optional non-secret release markers written by deploy/remote/activate-backend.sh
+EnvironmentFile=-/opt/sliops-v2-staging/release.env
 ExecStart=/opt/sliops-v2-staging/current/.venv/bin/uvicorn app.main:production --factory --host 127.0.0.1 --port 3012 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
 Restart=on-failure
 RestartSec=5

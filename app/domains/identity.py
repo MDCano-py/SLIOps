@@ -29,9 +29,35 @@ def register(api, ctx):
 
     @api.get("/health")
     def health():
-        with db.tx() as q:
-            q.one("SELECT COUNT(*) AS n FROM users")
-        return {"status": "ok", "logistics": "independent"}
+        db_ok = False
+        try:
+            with db.tx() as q:
+                q.one("SELECT COUNT(*) AS n FROM users")
+            db_ok = True
+        except Exception:
+            db_ok = False
+        from app.release_info import public_release_status
+
+        return public_release_status(
+            db_ok=db_ok,
+            services={
+                "api": "up" if db_ok else "degraded",
+                "logistics": "disabled",
+            },
+        )
+
+    @api.get("/api/release")
+    def release_metadata():
+        """Unauthenticated non-sensitive release metadata for StarMap collectors."""
+        from app.release_info import public_release_status
+
+        db_ok = True
+        try:
+            with db.tx() as q:
+                q.one("SELECT 1 AS n")
+        except Exception:
+            db_ok = False
+        return public_release_status(db_ok=db_ok)
 
     @api.get("/auth/login")
     def login():
