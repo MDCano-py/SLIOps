@@ -325,6 +325,60 @@ with tempfile.TemporaryDirectory() as tmp:
                 rows = q.all("SELECT email FROM notices ORDER BY email")
             assert [r["email"] for r in rows] == ["op2@example.test", "op3@example.test", "op@example.test"], rows
 
+            # Selected-operator mode: independent acknowledgements for each identity.
+            page.get_by_role("button", name="New record").click()
+            page.locator("#title").fill("Selected notice")
+            page.locator("#type").select_option("Mandatory notice")
+            page.locator("#body").fill("Only chosen operators must acknowledge")
+            page.get_by_label("Selected operators", exact=False).check()
+            for email in ("op@example.test", "op2@example.test"):
+                page.locator(f'[data-multipicker][data-key="assignees"] input[value="{email}"]').check()
+            page.get_by_role("button", name="Publish", exact=True).click()
+            page.locator("#modal").wait_for(state="hidden")
+            with db.tx() as q:
+                notice = q.one("SELECT id FROM records WHERE title='Selected notice'")
+                targeted = q.all(
+                    "SELECT email, acknowledged FROM notices WHERE id=? ORDER BY email",
+                    (notice["id"],),
+                )
+            assert [r["email"] for r in targeted] == ["op2@example.test", "op@example.test"], targeted
+            assert all(r["acknowledged"] is None for r in targeted), targeted
+
+        def assignee_multipicker():
+            login("sup")
+            nav("Control Room")
+            page.get_by_role("tab", name="Working Board", exact=True).click()
+            page.get_by_role("button", name="New record").click()
+            page.locator("#title").fill("Board coverage task")
+            page.locator("#body").fill("Cover three operators without Ctrl-click")
+            picker = page.locator('[data-multipicker][data-key="assignees"]')
+            picker.locator('input[value="op@example.test"]').check()
+            picker.locator('input[value="op2@example.test"]').check()
+            picker.locator('input[value="op3@example.test"]').check()
+            picker.get_by_text("3 selected", exact=True).wait_for()
+            page.get_by_role("button", name="Submit", exact=True).click()
+            page.locator("#modal").wait_for(state="hidden")
+            page.reload()
+            login("sup")
+            nav("Control Room")
+            page.get_by_role("tab", name="Working Board", exact=True).click()
+            page.locator("tr", has_text="Board coverage task").get_by_role("button", name="Open", exact=True).click()
+            page.get_by_role("button", name="Edit", exact=True).click()
+            picker = page.locator('[data-multipicker][data-key="assignees"]')
+            assert picker.locator('input[value="op@example.test"]').is_checked()
+            assert picker.locator('input[value="op2@example.test"]').is_checked()
+            assert picker.locator('input[value="op3@example.test"]').is_checked()
+            picker.locator('input[value="op2@example.test"]').uncheck()
+            picker.locator(".mp-search").fill("op3")
+            assert picker.locator('input[value="op@example.test"]').evaluate("el => el.closest('.mp-option').style.display") == "none"
+            picker.locator(".mp-search").fill("")
+            page.get_by_role("button", name="Submit", exact=True).click()
+            page.locator("#modal").wait_for(state="hidden")
+            with db.tx() as q:
+                row = q.one("SELECT payload FROM records WHERE title='Board coverage task'")
+            assert '"op@example.test"' in row["payload"] and '"op3@example.test"' in row["payload"]
+            assert '"op2@example.test"' not in row["payload"]
+
         def designated_workflow():
             login("admin")
             nav("Requests")
@@ -390,6 +444,7 @@ with tempfile.TemporaryDirectory() as tmp:
             ("Discovery: site history and integration status", site_and_health),
             ("Workflow builder: build, publish, start with typed field, role decision", workflow),
             ("Mandatory notice: explicit audience, all-operators requires confirmation", notice_audience),
+            ("Searchable multi-select: ordinary clicks persist after refresh and edit", assignee_multipicker),
             ("Workflow builder: designated individual for a role step", designated_workflow),
             ("Interrupted autosave: response lost after commit, retried without duplicate", interrupted_autosave),
             ("Handover prefill from site records + historized amendment", handover_prefill_and_amend),

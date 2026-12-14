@@ -25,6 +25,8 @@ import {
   field,
   opt,
   select,
+  multiPicker,
+  bindMultiPickers,
   modal,
   close,
   onClose,
@@ -83,14 +85,7 @@ export function entryForm(k, r = null, amendment = false) {
       field("Started · Central", "start", toCentralInput(p.start || new Date()), "datetime-local", true) +
       field("Ended · leave blank if ongoing", "end", p.end ? toCentralInput(p.end) : "", "datetime-local") +
       select("Priority", "priority", ["Normal", "High", "Critical"], p.priority || "Normal") +
-      `<details class="assign-box" ${p.assignees?.length ? "open" : ""}><summary>Assign follow-up</summary>${
-        people("operator")
-          .map(
-            (person) =>
-              `<label><input class="checkbox" type="checkbox" name="assignees" value="${esc(person.value)}" ${p.assignees?.includes(person.value) ? "checked" : ""}> ${esc(person.label)}</label>`,
-          )
-          .join("") || "No enrolled operators"
-      }</details>`;
+      multiPicker("Assign follow-up", "assignees", people("operator"), p.assignees || [], { selectAll: true });
   } else if (k === "shift") {
     const slots = state.cat.policy.shift_operators;
     b =
@@ -103,7 +98,7 @@ export function entryForm(k, r = null, amendment = false) {
       const a = p.assignments?.[i] || {};
       b +=
         select(`Operator ${i + 1}`, "operator" + i, people("operator"), a.email || "", { optional: true }) +
-        select("Assigned locations", "locations" + i, locations(), a.locations || [], { multiple: true });
+        multiPicker("Assigned locations", "locations" + i, locations(), a.locations || [], { selectAll: true });
     }
   } else if (k === "handover") {
     b =
@@ -123,7 +118,7 @@ export function entryForm(k, r = null, amendment = false) {
       (k === "note" ? select("Type", "type", state.cat.notes, p.type || "Operational note") : "") +
       area("Details", "body", p.body, true) +
       (k === "note" ? noticeAudience(p) : "") +
-      select("Assignees", "assignees", people("operator"), p.assignees || [], { multiple: true }) +
+      multiPicker("Assignees", "assignees", people("operator"), p.assignees || [], { selectAll: true }) +
       (k === "task" || k === "calendar"
         ? field(
             k === "calendar" ? "Event time · Central" : "Due · Central",
@@ -173,11 +168,20 @@ function bindNoticeAudience(f) {
     box.hidden = !mandatory;
     const all = f.querySelector("[name=audience_mode]:checked")?.value === "all_operators";
     box.querySelector("[data-confirm-all]").hidden = !(mandatory && all);
-    const assignees = f.querySelector("#assignees");
-    if (mandatory && all && assignees) for (const o of assignees.options) o.selected = false;
-    if (assignees) assignees.disabled = mandatory && all;
+    const picker = f.querySelector('[data-multipicker][data-key="assignees"]');
+    if (picker) {
+      picker.classList.toggle("is-disabled", mandatory && all);
+      for (const input of picker.querySelectorAll('input[name="assignees"]')) {
+        if (mandatory && all) input.checked = false;
+        input.disabled = mandatory && all;
+      }
+      picker.dispatchEvent(new Event("mp:refresh"));
+    }
   };
-  f.addEventListener("change", update);
+  f.addEventListener("change", (e) => {
+    if (e.target.closest("[data-multipicker]") && !["type", "audience_mode"].includes(e.target.name)) return;
+    update();
+  });
   update();
 }
 
@@ -293,6 +297,7 @@ function readyForDraft(f) {
 export function attachForms() {
   for (const f of document.querySelectorAll("form.entry:not([data-bound])")) {
     f.dataset.bound = "1";
+    bindMultiPickers(f);
     f.addEventListener("submit", submitEntry);
     bindNoticeAudience(f);
     const k = f.dataset.kind;

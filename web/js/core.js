@@ -195,7 +195,15 @@ export const locName = (id) => state.cat?.locations.find((x) => x.id === id)?.na
 export const people = (role) =>
   state.cat.users
     .filter((u) => !role || u.assignable_as.includes(role))
-    .map((u) => ({ value: u.email, label: `${u.name} · ${u.email}` }));
-export const locations = () => state.cat.locations.map((x) => ({ value: x.id, label: x.name }));
+    .map((u) => {
+      const roles = [...(u.assignable_as || []), ...(u.roles || [])];
+      return {
+        value: u.email,
+        label: `${u.name} · ${u.email}`,
+        search: `${u.name} ${u.email} ${roles.join(" ")}`.toLowerCase(),
+      };
+    });
+export const locations = () =>
+  state.cat.locations.map((x) => ({ value: x.id, label: x.name, search: `${x.name} ${x.id}`.toLowerCase() }));
 export const canReopen = () => state.cat?.policy.reopen_roles.some((r) => state.me.roles.includes(r));
 export const unread = () => state.notifications.filter((n) => !n.read_at).length;

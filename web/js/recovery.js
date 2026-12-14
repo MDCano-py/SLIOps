@@ -107,7 +107,7 @@ export function restore(f, d) {
     if (!k) continue;
     const i = indices[k] || 0;
     indices[k] = i + 1;
-    if (k === "assignees" && el.type === "checkbox") {
+    if (el.type === "checkbox" && el.closest("[data-multipicker]")) {
       el.checked = d.values[k]?.includes(el.value) || false;
       continue;
     }
@@ -117,6 +117,9 @@ export function restore(f, d) {
     else if (["checkbox", "radio"].includes(el.type)) el.checked = el.value === v;
     else if (el.name === "asset_id") el.dataset.selected = v;
     else el.value = v;
+  }
+  for (const box of f.querySelectorAll("[data-multipicker]")) {
+    box.dispatchEvent(new Event("mp:refresh"));
   }
   f.dispatchEvent(new Event("change", { bubbles: true }));
 }

@@ -1208,6 +1208,93 @@ details summary {
   cursor: pointer;
   font-weight: 600;
 }
+.multipicker {
+  display: grid;
+  gap: 8px;
+  align-self: start;
+}
+.mp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.mp-label {
+  font-weight: 600;
+}
+.mp-count {
+  color: var(--muted, var(--ink));
+  font-size: 13px;
+}
+.multipicker .link {
+  background: none;
+  border: none;
+  color: var(--green);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.mp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 28px;
+}
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line, #c9cdd3);
+  background: var(--pale, var(--bg));
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  max-width: 100%;
+}
+.mp-chip span {
+  opacity: 0.7;
+}
+.mp-search {
+  width: 100%;
+}
+.mp-list {
+  max-height: 220px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line, #c9cdd3);
+  border-radius: 6px;
+}
+.mp-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  background: var(--card, transparent);
+}
+.mp-option:has(:checked) {
+  background: var(--pale);
+  outline: 1px solid var(--green);
+}
+.multipicker.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+html[data-theme="classic"] .mp-chip,
+html[data-theme="classic"] .mp-list {
+  border-radius: 0;
+}
+html[data-theme="dark"] .mp-option:has(:checked) {
+  outline-color: var(--green);
+}
 .byline {
   font-size: 13px;
   color: var(--ink);
