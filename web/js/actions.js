@@ -914,7 +914,16 @@ export const ACTIONS = {
   },
   async go(id) {
     await close();
+    const safety = $("#safety-editor");
+    if (safety?.autosaver) {
+      try {
+        await safety.autosaver.flush();
+      } catch {
+        /* keep recovery copy; navigation still proceeds */
+      }
+    }
     state.requestWorkspace = null;
+    state.safetyWorkspace = null;
     state.page = id;
     state.tab = id === "Administration" ? "Users & Roles" : id === "Forms" ? "Available forms" : "Overview";
     state.filters = {};

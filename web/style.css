@@ -1345,10 +1345,12 @@ html[data-theme="dark"] .mp-option:has(:checked) {
   padding: 14px 0;
   z-index: 2;
 }
-#modal:has(#safety-editor),
 #modal:has(#doc-form),
 #modal:has(#site-results) {
   max-width: min(960px, 96vw);
+}
+.safety-workspace #safety-editor {
+  max-width: min(960px, 100%);
 }
 #doc-form details {
   border: 1px solid var(--line);

@@ -16,20 +16,7 @@ import {
   toCentralInput,
 } from "./core.js";
 import { snapshot, restore, stash, forget, pendingCopies } from "./recovery.js";
-import {
-  badge,
-  button,
-  primary,
-  card,
-  empty,
-  field,
-  select,
-  area,
-  modal,
-  Autosaver,
-  onClose,
-  showError,
-} from "./components.js";
+import { badge, button, primary, card, empty, field, select, area, modal, Autosaver, showError } from "./components.js";
 
 const inputType = (field) =>
   field.type === "number"
@@ -149,11 +136,17 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
         ),
       )
       .join("");
-  modal(
-    reference ? names[definition.form_key][0] : definition.title,
-    `<p class="byline">Prepared by <b>${esc(record?.payload?.prepared_by?.name || state.me.name)}</b></p>
-    ${reference ? '<p class="notice">Reference only. You can try these fields in this tab. This copy cannot authorize work or be submitted.</p>' : `<p class="sub">Revision ${esc(schema.version || record?.payload?.schema_version)} · ${esc(schema.approval_reference || record?.payload?.approval_reference)}</p>`}
-    <form id="safety-editor" class="form" data-schema="${esc(schema.id || record?.payload?.schema_id)}" data-title="${esc(
+  const formKey = definition.form_key;
+  const title = reference ? names[formKey][0] : definition.title;
+  const exit = reference ? button("Close reference", "go", "Forms") : button("Back to Forms", "go", "Forms");
+  state.page = "Forms";
+  state.safetyWorkspace = formKey || schema.id;
+  $("#content").innerHTML = `<div class="safety-workspace request-workspace stack">
+    <div class="head"><div><p class="crumb">Forms / Safety and transport</p><h1>${esc(title)}</h1>
+      <p class="byline">Prepared by <b>${esc(record?.payload?.prepared_by?.name || state.me.name)}</b></p>
+      ${reference ? '<p class="notice">Reference only. You can try these fields in this tab. This copy cannot authorize work or be submitted.</p>' : `<p class="sub">Revision ${esc(schema.version || record?.payload?.schema_version)} · ${esc(schema.approval_reference || record?.payload?.approval_reference)}</p>`}
+    </div>${exit}</div>
+    <form id="safety-editor" class="form entry" data-schema="${esc(schema.id || record?.payload?.schema_id)}" data-title="${esc(
       record?.title || definition.title,
     )}" data-key="${esc(newKey())}" ${record ? `data-id="${esc(record.id)}" data-revision="${esc(record.revision)}"` : ""} data-amend="${
       amend ? "1" : ""
@@ -161,8 +154,15 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
     ${amend ? area("Amendment reason", "reason", "", true) : ""}
     ${reference ? "" : '<label><input class="checkbox" type="checkbox" name="sign_now"> Sign my assigned roles with this submission</label>'}
     <div class="btnrow sticky-save"><span class="autosave" aria-live="polite"></span>
-    ${reference ? button("Close reference", "close") : `${amend ? "" : '<button type="button" id="safety-save">Save draft</button>'}<button class="primary">${amend ? "Save amendment" : "Submit"}</button>`}</div></form>`,
-  );
+    ${reference ? "" : `${amend ? "" : '<button type="button" id="safety-save">Save draft</button>'}<button class="primary" type="submit">${amend ? "Save amendment" : "Submit"}</button>`}</div></form>
+  </div>`;
+  $("#crumb").textContent = "Forms · " + title;
+  document.querySelectorAll("nav button.nav").forEach((el) => {
+    const on = el.dataset.id === "Forms";
+    el.classList.toggle("active", on);
+    if (on) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
   const form = $("#safety-editor");
   const update = () => {
     for (const section of definition.sections) {
@@ -196,7 +196,6 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
     });
   if (!amend && !reference) {
     form.autosaver = new Autosaver(() => persistSafety(form), form.querySelector(".autosave"), 750);
-    onClose(() => (form.isConnected ? form.autosaver.flush() : undefined));
     $("#safety-save").onclick = async () => {
       try {
         if (!form.dataset.id) form.autosaver.touch();
@@ -240,13 +239,13 @@ async function persistSafety(form) {
 }
 
 async function submitSafety(form, amend) {
-  const { mutate, close, toast } = await import("./components.js");
+  const { mutate, toast } = await import("./components.js");
   const { refresh } = await import("./core.js");
   const { render } = await import("./views.js");
   await mutate(async () => {
     if (!form.dataset.id) await persistSafety(form);
     const values = collectSafety(form);
-    const signRoles = form.querySelector("[name=sign_now]").checked
+    const signRoles = form.querySelector("[name=sign_now]")?.checked
       ? Object.entries(values.signers)
           .filter(([, email]) => email === state.me.email)
           .map(([role]) => role)
@@ -266,7 +265,9 @@ async function submitSafety(form, amend) {
       : await post(`/safety-forms/${form.dataset.id}/submit`, body);
     upsert(record);
     forget(form.dataset.key);
-    await close();
+    state.safetyWorkspace = null;
+    state.page = "Forms";
+    state.tab = "My submissions";
     await refresh();
     render();
     toast(amend ? "Amendment recorded" : "Safety form submitted");

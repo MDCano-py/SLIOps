@@ -76,16 +76,16 @@ def run():
             p.locator("#find-form").fill("permit")
             assert p.locator(".form-tile:visible").count() == 1
             act("View form")
-            p.locator("#person_in_charge").fill("Preview author")
+            p.locator(".safety-workspace #person_in_charge").fill("Preview author")
             assert not p.locator("[data-block=hot_work]").is_visible()
             p.locator("#work_type").select_option("hot_work")
             assert p.locator("[data-block=hot_work]").is_visible()
             shot("swp")
             reload()
             act("Resume")
-            assert p.locator("#person_in_charge").input_value() == "Preview author"
+            assert p.locator(".safety-workspace #person_in_charge").input_value() == "Preview author"
             assert not p.locator("#safety-editor button.primary").count()
-            dismiss()
+            act("Close reference")
             print("Safety references, conditions, recovery and approval boundary passed")
             nav("Forms")
             p.get_by_role("heading", name="Equipment Request", exact=True).locator("..").get_by_role(
