@@ -72,8 +72,9 @@ def can_read(user, record, q=None, lookback_hours: int = 0) -> bool:
             return False
         if source["state"] == "draft" or not can_read(user, source, q, lookback_hours):
             return False
-        row = q.one("SELECT snapshot FROM revisions WHERE id=? AND revision=?",
-                    (source["id"], record["payload"].get("source_revision")))
+        row = q.one(
+            "SELECT snapshot FROM revisions WHERE id=? AND revision=?", (source["id"], record["payload"].get("source_revision"))
+        )
         return bool(row and can_read(user, json.loads(row["snapshot"]), q, lookback_hours))
     if kind == "workflow_template":
         return state == "published" or is_admin(user)

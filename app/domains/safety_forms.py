@@ -544,6 +544,13 @@ def register(api, ctx):
                 definition = _normalize(package["definition"])
                 key = definition["form_key"]
                 q.lock(f"form-schema:{key}")
+                existing = q.one(
+                    "SELECT * FROM form_schemas WHERE form_key=? AND source_hash=? AND status IN ('draft','published') ORDER BY version DESC LIMIT 1",
+                    (key, digest(definition)),
+                )
+                if existing:
+                    imported.append(_present_schema(existing))
+                    continue
                 version = q.one("SELECT COALESCE(MAX(version),0) AS v FROM form_schemas WHERE form_key=?", (key,))["v"] + 1
                 sid = uid()
                 at = now()
@@ -570,10 +577,17 @@ def register(api, ctx):
                     user["email"],
                     "safety_schema.import_recovered",
                     sid,
-                    {"form_key": key, "version": version, "source_label": package["source_label"], "filename": package["filename"]},
+                    {
+                        "form_key": key,
+                        "version": version,
+                        "source_label": package["source_label"],
+                        "filename": package["filename"],
+                    },
                 )
                 imported.append(_present_schema(q.one("SELECT * FROM form_schemas WHERE id=?", (sid,))))
-            return held.done({"items": imported, "note": "Draft only. Publication requires an HSE or transport approval reference."})
+            return held.done(
+                {"items": imported, "note": "Draft only. Publication requires an HSE or transport approval reference."}
+            )
 
     @api.post("/api/safety-forms/schemas")
     def import_schema(req: Request, b: dict):

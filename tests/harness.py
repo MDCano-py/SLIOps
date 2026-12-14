@@ -9,9 +9,11 @@ import io
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
@@ -28,7 +30,8 @@ C = {
     "bridge_secret": "b" * 40,
     "domains": ["example.test"],
     "logout": "",
-    "pdf_preview_command": shutil.which("pdftoppm") or "/usr/bin/pdftoppm",
+    "pdf_preview_command": shutil.which("pdftoppm")
+    or (sys.executable, str(Path(__file__).with_name("render_preview.py").resolve())),
 }
 PG = os.environ.get("SLIOPS_TEST_DATABASE_URL")
 USERS = [

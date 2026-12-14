@@ -1115,3 +1115,268 @@ body.busy button.primary {
   overflow: hidden;
   padding: 2px;
 }
+
+/* Shared work surfaces */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.form-tile,
+.form-tile-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.form-tile p,
+.form-tile-guide p {
+  flex: 1;
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.form-tile h3,
+.form-tile-guide h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.form-tile.safety-tile {
+  border-top: 3px solid var(--green);
+}
+.catalog-search,
+.calendar-bar,
+.datebar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  margin: 0 0 14px;
+}
+.catalog-search input {
+  flex: 1;
+  min-width: 150px;
+  max-width: 600px;
+}
+.catalog-search label {
+  margin: 0;
+}
+.catalog-search {
+  justify-content: flex-start;
+}
+.inline-title {
+  display: inline;
+  font-size: 14px;
+}
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 10px;
+}
+.role-grid label,
+.assign-box label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 5px;
+  margin: 0;
+}
+.role-grid label:has(:checked) {
+  background: var(--pale);
+  outline: 1px solid var(--green);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto;
+  accent-color: var(--green);
+  flex-shrink: 0;
+}
+.assign-box {
+  max-height: 180px;
+  overflow: auto;
+  align-self: start;
+}
+.assign-box summary,
+details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.byline {
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--bg);
+  padding: 10px 14px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.site-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 16px;
+  max-height: 190px;
+  overflow: auto;
+}
+.site-quick button {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+#site-results {
+  margin-top: 18px;
+}
+#safety-editor .card .fieldgrid {
+  margin-top: 12px;
+}
+#safety-editor [data-line] {
+  border-left: 3px solid var(--green);
+  padding-left: 12px;
+  margin-bottom: 16px;
+}
+#safety-editor [data-line] button {
+  justify-self: start;
+}
+.sticky-save {
+  position: sticky;
+  bottom: -22px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  z-index: 2;
+}
+#modal:has(#safety-editor),
+#modal:has(#doc-form),
+#modal:has(#site-results) {
+  max-width: min(960px, 96vw);
+}
+#doc-form details {
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+#doc-form .signerrow {
+  grid-template-columns: 2fr 1fr auto;
+}
+#doc-form .signerrow details {
+  grid-row: 2;
+  grid-column: 1/-1;
+}
+.cal-scroll {
+  overflow: auto;
+}
+.calendar-grid {
+  min-width: 790px;
+}
+.datebar {
+  gap: 2px;
+  margin: 0;
+}
+.calcell {
+  padding: 7px;
+  min-height: 155px;
+  background: var(--panel);
+}
+.calcell.today {
+  background: var(--pale);
+  border: 1px solid var(--green);
+  outline: none;
+}
+.calcell .sub {
+  font-size: 12px;
+  margin: 12px 4px;
+  line-height: 1.4;
+}
+.calcell .datebutton,
+.shiftchip .chipbutton {
+  font-size: 12px;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.calcell .datebutton:hover,
+.shiftchip .chipbutton:hover {
+  text-decoration: underline;
+}
+.shiftchip {
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-left: 3px solid #4a8e78;
+}
+.shiftchip.night {
+  border-color: #657799;
+}
+.shiftchip.eventchip {
+  background: #fff1d3;
+  color: #624315;
+  border-color: #ce9543;
+}
+.shiftchip button.chipbutton {
+  color: inherit;
+  text-decoration: underline;
+  background: transparent;
+}
+.daily .shiftchip {
+  font-size: 14px;
+}
+#content > .head:has(> button + button) {
+  flex-wrap: wrap;
+  gap: 9px;
+  justify-content: flex-start;
+}
+#content > .head > div:first-child {
+  margin-right: auto;
+}
+.card > .row,
+.row {
+  flex-wrap: wrap;
+}
+.qa p {
+  margin: 10px 4px 15px;
+}
+#modal .card + .card {
+  margin-top: 16px;
+}
+:root[data-theme="dark"] .shiftchip button.chipbutton {
+  color: inherit;
+  background: transparent;
+}
+:root[data-theme="dark"] .badge.draft {
+  color: #f5dfaa;
+  background: #4a3e27;
+}
+:root[data-theme="classic"] .shiftchip {
+  background: var(--panel);
+  color: var(--ink);
+}
+@media (max-width: 700px) {
+  #doc-form .signerrow {
+    grid-template-columns: 1fr;
+  }
+  .calendar-grid {
+    min-width: 0;
+    grid-template-columns: 1fr;
+  }
+  .calcell {
+    min-height: 0;
+  }
+  .role-grid {
+    grid-template-columns: 1fr;
+  }
+  .shiftchip {
+    font-size: 14px;
+  }
+  dialog {
+    padding: 14px;
+  }
+  .sticky-save {
+    bottom: -14px;
+  }
+}

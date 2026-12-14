@@ -32,6 +32,8 @@ $ErrorActionPreference = "Stop"
 
 $repo = Get-RepoRoot
 $commit = Get-GitCommit -RepoRoot $repo
+if (-not $LocalDryRun -and (git -C $repo status --porcelain)) { throw "Commit and review all changes before publishing." }
+if ($Target -ne "staging" -and -not $LocalDryRun) { throw "Production deployment disabled in tonight staging patch; separate production infrastructure acceptance required." }
 Assert-Target -Target $Target -ApproveProduction:$ApproveProduction -ApprovedRevision $ApprovedRevision -Commit $commit
 $releaseId = New-ReleaseId -Commit $commit
 if (-not $OutDir) { $OutDir = Join-Path $repo "deploy\artifacts\ui" }

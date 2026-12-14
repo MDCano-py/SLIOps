@@ -33,17 +33,22 @@ def register(api, ctx):
         try:
             with db.tx() as q:
                 q.one("SELECT COUNT(*) AS n FROM users")
-            db_ok = True
+                from app.core.schema import MIGRATIONS
+
+                applied = {row["version"] for row in q.all("SELECT version FROM schema_migrations")}
+                db_ok = applied == {version for version, _ in MIGRATIONS}
         except Exception:
             db_ok = False
+        from fastapi.responses import JSONResponse
+
         from app.release_info import public_release_status
 
-        return public_release_status(
-            db_ok=db_ok,
-            services={
-                "api": "up" if db_ok else "degraded",
-                "logistics": "disabled",
-            },
+        return JSONResponse(
+            public_release_status(
+                db_ok=db_ok,
+                services={"api": "up" if db_ok else "degraded", "logistics": "disabled"},
+            ),
+            status_code=200 if db_ok else 503,
         )
 
     @api.get("/api/release")
@@ -91,12 +96,21 @@ def register(api, ctx):
             audit(q, u["email"], "preference.theme", u["email"], {"theme": body["theme"]})
         return {"ok": True}
 
+    @api.get("/api/safety-forms/reference")
+    def safety_reference(req: Request):
+        from app.safety_definitions import recovered_definitions
+
+        with db.tx() as q:
+            ctx.actor(q, req)
+            return {item["form_key"]: item["definition"] for item in recovered_definitions()}
+
     @api.get("/api/catalog")
     def catalog(req: Request):
         with db.tx() as q:
             u = ctx.actor(q, req)
             return {
                 "categories": CATEGORIES,
+                "directory_link_required": config["mode"] == "oidc",
                 "notes": NOTES,
                 "handover": HANDOVER,
                 "forms": {k: v for k, v in FORMS.items() if k != "delivery_entry"},
@@ -148,7 +162,13 @@ def register(api, ctx):
             u = ctx.actor(q, req)
             need(is_high_admin(u), "High Administrator required")
             return [
-                {**x, "roles": json.loads(x["roles"]), "enabled": bool(x["enabled"])}
+                {
+                    "email": x["email"],
+                    "name": x["name"],
+                    "roles": json.loads(x["roles"]),
+                    "enabled": bool(x["enabled"]),
+                    "linked": config["mode"] != "oidc" or bool(x["subject"]),
+                }
                 for x in q.all("SELECT email,name,roles,enabled,subject FROM users ORDER BY name")
             ]
 
@@ -162,12 +182,19 @@ def register(api, ctx):
             new_roles = b.get("roles")
             need(isinstance(new_roles, list) and new_roles and set(new_roles) <= ROLES, "Invalid roles")
             name = text(b.get("name"), "Name", 200)
-            subject = b.get("subject") or None
-            need(config["mode"] != "oidc" or (isinstance(subject, str) and subject.strip()), "Verified IdP subject required")
+            # Directory bindings are maintained independently of ordinary role updates.
             enabled = b.get("enabled", True) is True
             need(email != u["email"] or (enabled and "high_admin" in new_roles), "Cannot remove own high-admin access")
             q.lock(f"user:{email}")
             old = q.one("SELECT * FROM users WHERE email=?", (email,))
+            subject = (old or {}).get("subject")
+            if b.get("subject"):
+                verified = text(b["subject"], "Verified account", 255)
+                need(not subject or subject == verified, "An existing sign-in cannot be replaced here.")
+                subject = verified
+            if config["mode"] == "oidc" and not subject:
+                enabled = False
+            need(email != u["email"] or enabled, "Cannot disable yourself")
             q.execute(
                 "INSERT INTO users(email,name,roles,enabled,subject) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET "
                 "name=excluded.name,roles=excluded.roles,enabled=excluded.enabled,subject=excluded.subject",
@@ -199,7 +226,7 @@ def register(api, ctx):
                                 kind="notice",
                                 dedupe=f"notice:{n['id']}:{n['revision']}",
                             )
-            return {"ok": True}
+            return {"ok": True, "pending_link": config["mode"] == "oidc" and not subject}
 
     @api.post("/api/admin/locations")
     def location_save(req: Request, b: LocationInput):
@@ -221,6 +248,40 @@ def register(api, ctx):
             q.execute("INSERT INTO locations VALUES (?,?,?,1)", (rid, name, encode(b.external_ids)))
             audit(q, u["email"], "location.create", rid, {"name": name, "external_ids": b.external_ids})
             return {"id": rid}
+
+    @api.post("/api/admin/locations/link-maintainx")
+    def link_location(req: Request, b: dict):
+        """Approve a discovered site. Never infer site boundaries from a matching name."""
+        with db.tx(True) as q:
+            user = ctx.actor(q, req)
+            need(is_admin(user), "Administrator required")
+            q.lock("maintainx-snapshot")
+            q.lock("location-registry")
+            run, locations, _, _orders = mx_inventory(q)
+            need(run and run["id"] == b.get("snapshot"), "Site list changed. Open MaintainX discovery again.")
+            mx_id = text(b.get("maintainx_id"), "Location", 255)
+            need(mx_id in locations, "Select a discovered location")
+            need(b.get("approve") is True, "Confirm this site mapping")
+            current = q.all("SELECT * FROM locations")
+            need(
+                not any(str(json.loads(s["external_ids"]).get("MaintainX", "")) == mx_id for s in current),
+                "This location already has a site mapping",
+            )
+            site = b.get("site_id")
+            if site:
+                match = next((s for s in current if s["id"] == site and s["active"]), None)
+                need(match, "Select an active site")
+                ext = json.loads(match["external_ids"])
+                need(not ext.get("MaintainX"), "Site is already linked")
+                ext["MaintainX"] = mx_id
+                q.execute("UPDATE locations SET external_ids=? WHERE id=?", (encode(ext), site))
+            else:
+                name = text(locations[mx_id].get("name"), "Site name", 200)
+                need(not any(s["name"].casefold() == name.casefold() for s in current), "Select the existing site with that name")
+                site = uid()
+                q.execute("INSERT INTO locations VALUES (?,?,?,1)", (site, name, encode({"MaintainX": mx_id})))
+            audit(q, user["email"], "location.link", site, {"snapshot": run["id"], "maintainx_id": mx_id})
+            return {"id": site}
 
     @api.get("/api/integrations/maintainx")
     def maintainx_status(req: Request):

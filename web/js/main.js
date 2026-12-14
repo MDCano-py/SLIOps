@@ -4,9 +4,11 @@ import { card, modal, mutate, showError, notificationRows, alert, info, button }
 import { render, nav, notices, inlineNotices } from "./views.js";
 import { handle } from "./actions.js";
 
+import { clearBuffers } from "./recovery.js";
+import { flushLog } from "./forms.js";
 const SYNC_MS = 10000;
 
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   e.preventDefault();
@@ -14,6 +16,14 @@ document.addEventListener("click", (e) => {
     action: "control_click",
     target: (b.dataset.act + ":" + (b.dataset.id || "")).slice(0, 100),
   }).catch(() => {});
+  if (["go", "tab", "apply-updates", "recover", "edit"].includes(b.dataset.act)) {
+    try {
+      await flushLog();
+    } catch (err) {
+      showError(err);
+      return;
+    }
+  }
   if (b.dataset.act === "apply-updates") return applyUpdates();
   handle(b.dataset.act, b.dataset.id || "", e);
 });
@@ -37,10 +47,20 @@ $("#theme").onchange = async (e) => {
   }
 };
 $("#bell").onclick = () => modal("Notifications", notificationRows());
-$("#logout").onclick = () => mutate(async () => (location.href = (await post("/logout", {})).redirect));
+$("#logout").onclick = () =>
+  mutate(async () => {
+    await flushLog();
+    const result = await post("/logout", {});
+    clearBuffers(true);
+    location.href = result.redirect;
+  });
 
 window.addEventListener("beforeunload", (e) => {
-  if ([...document.querySelectorAll("form.entry, [data-section]")].some((f) => f.autosaver?.pending))
+  if (
+    [...document.querySelectorAll("form.entry, [data-section], #safety-editor, #doc-form, #generic")].some(
+      (f) => f.autosaver?.pending || f.unprotected,
+    )
+  )
     e.preventDefault();
 });
 
@@ -60,7 +80,12 @@ async function sync() {
       s.unread !== state.notifications.filter((n) => !n.read_at).length ||
       s.notices !== state.notices.length;
     if (!changed) return;
-    if ($("#modal").open || state.busy) {
+    if (
+      $("#modal").open ||
+      state.busy ||
+      $("#content form.entry")?.autosaver?.pending ||
+      $("#content form.entry")?.contains(document.activeElement)
+    ) {
       // Never re-render under someone who is typing; offer the refresh instead.
       [state.notices, state.notifications] = await Promise.all([get("/notices"), get("/notifications")]);
       nav();
@@ -85,6 +110,7 @@ async function sync() {
 async function boot() {
   try {
     state.me = await get("/me");
+    clearBuffers();
     $("#theme").value = state.me.theme;
     document.documentElement.dataset.theme = state.me.theme;
     await refresh();

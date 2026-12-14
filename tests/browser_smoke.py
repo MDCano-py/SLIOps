@@ -10,6 +10,7 @@ Run: python -m tests.browser_smoke   (set CHROMIUM_PATH if Playwright's browser 
 """
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -28,7 +29,16 @@ from app.pdfs import Objects  # noqa: E402
 from app.schedule_import import COLUMNS  # noqa: E402
 
 ORIGIN = "https://sliops.test"
-C = {"mode": "header", "origin": ORIGIN, "secret": "s" * 40, "bridge_secret": "b" * 40, "domains": ["example.test"], "logout": ""}
+C = {
+    "mode": "header",
+    "origin": ORIGIN,
+    "secret": "s" * 40,
+    "bridge_secret": "b" * 40,
+    "domains": ["example.test"],
+    "logout": "",
+    "pdf_preview_command": shutil.which("pdftoppm")
+    or (sys.executable, str(Path(__file__).with_name("render_preview.py").resolve())),
+}
 USERS = [
     ("admin", "Test Administrator", ["employee", "admin", "high_admin", "operator"]),
     ("sup", "Test Supervisor", ["employee", "supervisor"]),

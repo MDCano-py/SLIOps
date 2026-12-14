@@ -1,3 +1,15 @@
+# Workspace repair following the audited Tonight package
+
+See [WORKSPACE-REPAIR.md](../../WORKSPACE-REPAIR.md) for the current changes, Windows preview, test evidence and remaining live acceptance steps. Base b49375a plus Tonight changes. This source update has no new repository commit or deployment.
+
+| Scope | Changes | Evidence |
+| --- | --- | --- |
+| IAM/UI, VEN-01 | Multiple roles and verified account linking, grouped Sections 1 and 5 reassignment, separate reviewer and AP | app/domains/identity.py, app/domains/vendors.py, tests/test_workspace_repair.py |
+| FORM-01, REC-01, DOC-01 | Recovered form catalog, draft recovery and server attribution, PDF view validation and placement | web/js/safety.js, web/js/recovery.js, app/core/records.py, app/pdfs.py, tests/browser_workspace.py |
+| CR-01/03, SCH-01/02, INT-01 | Shared work calendar, handover launch, validated import templates, site approval, parent equipment paths and REST collection route | web/js/workspace.js, app/schedule_import.py, app/maintainx.py, tests/browser_workspace.py, tests/test_workspace_repair.py |
+
+The earlier handoff below records the starting point. It does not describe the current build.
+
 # Starting status — update as code is completed
 
 Baseline: exact source from SLIOps-Core-Requirements-Corrective.zip; latest bundled local report documents 113 tests, 108 runnable passing, 5 PostgreSQL-only skipped. Upstream Claude 2.3 reported 98/98 PostgreSQL, 19/19 Chromium and clean lint/audit for its earlier commit only. No latest post-change real PG/browser/lint/dependency result claimed. No live infrastructure touched. Inspect source and rerun baseline before marking anything verified.

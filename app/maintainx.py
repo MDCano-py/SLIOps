@@ -23,7 +23,7 @@ from app.core.records import audit
 from app.core.validation import fail
 
 BASE = "https://api.getmaintainx.com/v1/"
-# workOrders uses the MaintainX collection name; stored as kind "workOrders".
+# The REST endpoint is /workorders. Preserve workOrders for stored snapshots and callers.
 RESOURCES = ("locations", "assets", "workOrders")
 RETRYABLE = (429, 502, 503, 504)
 MAX_PAGES = 500
@@ -33,10 +33,11 @@ def fetch_resource(client, resource, *, pause=time.sleep):
     if resource not in RESOURCES:
         raise ValueError("Unsupported resource")
     seen_pages, seen_ids, out = set(), set(), []
-    url, params = BASE + resource, {"limit": 100}
+    endpoint = resource.lower()
+    url, params = BASE + endpoint, {"limit": 100}
     for _ in range(MAX_PAGES):
         parsed = urlparse(url)
-        pinned = (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) == ("https", "api.getmaintainx.com", "/v1/" + resource)
+        pinned = (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) == ("https", "api.getmaintainx.com", "/v1/" + endpoint)
         if not pinned or parsed.username or parsed.password or parsed.fragment:
             raise ValueError("MaintainX pagination destination rejected")
         page_key = (url, encode(params or {}))
@@ -45,9 +46,10 @@ def fetch_resource(client, resource, *, pause=time.sleep):
         seen_pages.add(page_key)
         response = _get_with_retry(client, url, params, pause)
         data = response.json()
-        if not isinstance(data, dict) or not isinstance(data.get(resource), list):
+        items = data.get(resource, data.get(endpoint)) if isinstance(data, dict) else None
+        if not isinstance(items, list):
             raise ValueError("Unexpected MaintainX collection envelope")
-        for row in data[resource]:
+        for row in items:
             if not isinstance(row, dict) or not isinstance(row.get("id"), (str, int)) or not str(row["id"]).strip():
                 raise ValueError("MaintainX record lacks stable ID")
             key = str(row["id"])
@@ -56,7 +58,7 @@ def fetch_resource(client, resource, *, pause=time.sleep):
             seen_ids.add(key)
             out.append(row)
         if data.get("nextCursor"):
-            url, params = BASE + resource, {"limit": 100, "cursor": str(data["nextCursor"])}
+            url, params = BASE + endpoint, {"limit": 100, "cursor": str(data["nextCursor"])}
         elif data.get("nextPageUrl"):
             url, params = urljoin(BASE, str(data["nextPageUrl"])), None
         else:
@@ -217,12 +219,25 @@ def mapped_assets(q, location_id):
             asset_id = str(a.get("parentId") or "")
         return None
 
+    def path(asset_id):
+        # Follow the same approved crosswalk as the asset lookup. Never reveal another site's parent.
+        chain, seen = [], set()
+        while asset_id and asset_id not in seen and len(chain) < 32:
+            seen.add(asset_id)
+            item = assets.get(asset_id, {})
+            if not item or resolve_asset(asset_id) != location_id:
+                break
+            chain.append(str(item.get("name") or asset_id))
+            asset_id = str(item.get("parentId") or "")
+        return " / ".join(reversed(chain))
+
     return {
         "snapshot": run["captured_at"],
         "assets": [
             {
                 "id": x,
                 "name": str(a.get("name") or x),
+                "path": path(x),
                 "parent_id": str(a.get("parentId") or ""),
                 "source": "MaintainX",
                 "snapshot_id": run["id"],
@@ -289,5 +304,8 @@ def mapped_work_orders(q, location_ids: set[str]):
 
 
 def sync_status(q):
-    row = q.one("SELECT * FROM mx_sync_status ORDER BY captured_at DESC, org_scope DESC LIMIT 1")
+    row = q.one(
+        "SELECT * FROM mx_sync_status WHERE org_scope=? ORDER BY captured_at DESC LIMIT 1",
+        (os.environ.get("MAINTAINX_ORG_ID", "default"),),
+    )
     return row

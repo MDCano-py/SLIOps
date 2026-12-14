@@ -47,6 +47,9 @@ import {
   loadAudit,
 } from "./views.js";
 
+import { pendingCopies, forget, stash, snapshot, restore } from "./recovery.js";
+import { restoreEntry } from "./forms.js";
+import { label } from "./workspace.js";
 import { workflowEditor } from "./workflows.js";
 import { openSafetyEditor, addSafetyLine, removeSafetyLine } from "./safety.js";
 
@@ -68,13 +71,15 @@ async function find(id) {
 }
 
 async function download(path, body, filename, open = false) {
-  const r = await api(path, body ? "POST" : "GET", body);
+  const r = await api(path, body ? "POST" : "GET", body ?? undefined);
   const url = URL.createObjectURL(await r.blob());
   const a = document.createElement("a");
   a.href = url;
   if (open) Object.assign(a, { target: "_blank", rel: "noopener" });
   else a.download = filename;
+  document.body.append(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
@@ -87,8 +92,8 @@ async function reload(after) {
 function addSigner() {
   const div = document.createElement("div");
   div.className = "card fieldgrid signerrow";
-  div.innerHTML = `<div><label>Assigned user</label><select data-field="email" required>${opt(people())}</select>
-    </div>${[
+  div.innerHTML = `<div><label>Assigned user</label><select data-field="email" required><option value="">Choose signer</option>${opt(people())}</select>
+    </div><details class="wide"><summary>Page and position</summary><div class="fieldgrid">${[
       ["page", 1],
       ["x", 72],
       ["y", 72],
@@ -99,7 +104,9 @@ function addSigner() {
         ([k, v]) => `<div><label>${k}</label><input type="number" step="any" data-field="${k}" value="${v}" required>
       </div>`,
       )
-      .join("")}${button("Place on PDF preview", "place-signer")}${button("Remove field", "remove-signer")}`;
+      .join(
+        "",
+      )}</div></details>${button("Place on PDF preview", "place-signer")}${button("Remove field", "remove-signer")}`;
   $("#signerfields").append(div);
 }
 
@@ -210,18 +217,60 @@ export const ACTIONS = {
       });
     };
   },
+  async "safety-inspect"(id) {
+    const page = await get("/safety-forms/schemas");
+    const schema = page.items.find((s) => s.id === id);
+    if (!schema) throw new Error("Reload the list of revisions.");
+    const def = schema.definition;
+    const fields = (fs) =>
+      fs.map((f) => [
+        esc(f.label),
+        esc(f.type.replaceAll("_", " ")),
+        f.required ? "Required" : "Optional",
+        esc(f.options?.join(", ") || ""),
+      ]);
+    modal(
+      schema.title + " · v" + schema.version,
+      `<p>${esc(schema.source_label)} · ${esc(schema.status)}</p>` +
+        def.sections
+          .map((s) =>
+            card(
+              s.title,
+              (s.when ? `<p>Applies when ${esc(s.when.field)} = ${esc(s.when.equals)}</p>` : "") +
+                table(["Field", "Type", "Requirement", "Choices"], fields(s.fields || [])) +
+                (s.repeat
+                  ? `<h3>Repeatable lines</h3>` +
+                    table(["Field", "Type", "Requirement", "Choices"], fields(s.repeat.columns))
+                  : ""),
+            ),
+          )
+          .join("") +
+        card(
+          "Required roles",
+          table(
+            ["Step", "Role", "Requirement"],
+            [
+              ...def.signatures.map((r) => ["Sign", esc(r.label), r.required ? "Required" : "Optional"]),
+              ...def.approvals.map((r) => ["Approve", esc(r.label), r.required ? "Required" : "Optional"]),
+            ],
+          ),
+        ) +
+        button("Back to definitions", "safety-definitions"),
+    );
+  },
   async "safety-definitions"() {
     const page = await get("/safety-forms/schemas");
     modal(
       "Safety form definitions",
       page.items.length
         ? table(
-            ["Form", "Version", "Status", "Approval", ""],
+            ["Form", "Version", "Status", "Approval", "", ""],
             page.items.map((schema) => [
               esc(schema.title),
               esc(schema.version),
               esc(schema.status),
               esc(schema.approval_reference || "—"),
+              button("Inspect", "safety-inspect", schema.id),
               schema.status === "draft"
                 ? button("Publish", "safety-publish", schema.id)
                 : schema.status === "published"
@@ -237,7 +286,8 @@ export const ACTIONS = {
       const result = await post("/safety-forms/schemas/import-recovered", {}, { key: newKey() });
       await close();
       await reload();
-      toast(`Imported ${result.items.length} recovered draft definitions (publication still gated)`);
+      toast(`${result.items.length} recovered forms ready for review`);
+      await ACTIONS["safety-definitions"]();
     });
   },
   "safety-publish"(id) {
@@ -255,6 +305,43 @@ export const ACTIONS = {
       (fd) => post("/safety-forms/schemas/" + id + "/retire", { reason: fd.get("reason") }),
       "Definition retired",
     );
+  },
+  async "safety-reference"(key, copy) {
+    const defs = await get("/safety-forms/reference");
+    openSafetyEditor({ definition: defs[key], id: "reference-" + key }, null, {
+      reference: true,
+      copy: copy?.token ? copy : null,
+    });
+  },
+  "discard-copy"(token) {
+    if (window.confirm("Discard only the unsynced copy in this tab?")) {
+      forget(token);
+      render();
+    }
+  },
+  async recover(token) {
+    const d = pendingCopies().find((x) => x.token === token);
+    if (!d) throw new Error("This copy is no longer available.");
+    const current = d.id ? await find(d.id) : null;
+    if (current && current.revision !== Number(d.revision)) {
+      modal(
+        "A newer revision exists",
+        `<p>Review your unsynced text before continuing. The saved record has not been changed.</p>${table(
+          ["Field", "Unsynced text"],
+          Object.entries(d.values).map(([k, v]) => [esc(k), esc(v.join(" / "))]),
+        )}${button("Open saved revision", "open", current.id)}`,
+      );
+      return;
+    }
+    if (d.kind === "vendor-setup") return ACTIONS["new-vendor"]("", d);
+    if (d.kind === "document") return ACTIONS["new-document"]("", d);
+    if (d.kind === "safety") {
+      if (d.meta.reference) return ACTIONS["safety-reference"](d.meta.key, d);
+      const schema = state.cat.safety_schemas.find((s) => s.id === d.meta.schema);
+      if (!schema) throw new Error("This form revision is no longer active. Review your saved draft.");
+      return openSafetyEditor(schema, current, { amend: d.meta.amend, copy: d });
+    }
+    restoreEntry(d);
   },
   "safety-new"(id) {
     const schema = (state.cat.safety_schemas || []).find((item) => item.id === id);
@@ -668,16 +755,25 @@ export const ACTIONS = {
     modal(
       "Site and asset history",
       `<form id="site-query" class="fieldgrid">
-      ${select(
-        "Site",
-        "site",
-        state.cat.locations.map((l) => ({ value: l.id, label: l.name })),
-      )}
+      ${select("Site", "site", locations(), $("#content form.entry #location")?.value || "")}
       <div class="btnrow"><button class="primary">View history</button></div></form>
+      ${locations().length > 8 ? '<label for="filter-site">Find a site</label><input id="filter-site" type="search" placeholder="Type part of a site name">' : ""}
+      <div id="site-quick" class="site-quick">${
+        locations().length
+          ? locations()
+              .map((l) => button(l.label, "site-pick", l.value))
+              .join("")
+          : "<p>No active sites. Ask your administrator to map a location.</p>"
+      }</div>
       <div id="site-results" aria-live="polite"></div>`,
     );
     const form = $("#site-query"),
       results = $("#site-results");
+    $("#filter-site")?.addEventListener("input", (event) => {
+      const q = event.target.value.trim().toLowerCase();
+      for (const b of document.querySelectorAll("#site-quick button"))
+        b.hidden = !b.textContent.toLowerCase().includes(q);
+    });
     let generation = 0;
     async function load(site, asset, cursor, append, request) {
       try {
@@ -691,10 +787,11 @@ export const ACTIONS = {
             select(
               "Filter asset",
               "site-asset",
-              p.assets.map((a) => ({ value: a.id, label: a.name })),
+              p.assets.map((a) => ({ value: a.id, label: a.path || a.name })),
               asset,
               { optional: true },
             );
+          results.insertAdjacentHTML("beforeend", `<p class="sub">${p.assets.length} mapped assets</p>`);
           $("#site-asset", results).onchange = (e) => load(site, e.target.value, "", false, ++generation);
         }
         results.querySelector(".site-more")?.remove();
@@ -731,6 +828,18 @@ export const ACTIONS = {
       e.preventDefault();
       load(new FormData(form).get("site"), "", "", false, ++generation);
     };
+    $("#site").onchange = () => {
+      if ($("#site").value) form.requestSubmit();
+      else {
+        generation++;
+        results.innerHTML = "";
+      }
+    };
+    if ($("#site").value) form.requestSubmit();
+  },
+  "site-pick"(id) {
+    $("#site").value = id;
+    $("#site-query").requestSubmit();
   },
   async "integration-health"() {
     const x = await get("/discovery/health");
@@ -802,7 +911,7 @@ export const ACTIONS = {
   async go(id) {
     await close();
     state.page = id;
-    state.tab = id === "Administration" ? "Users & Roles" : "Overview";
+    state.tab = id === "Administration" ? "Users & Roles" : id === "Forms" ? "Available forms" : "Overview";
     state.filters = {};
     $("#alert").innerHTML = "";
     await reload();
@@ -823,7 +932,8 @@ export const ACTIONS = {
     attachForms();
   },
   "new-record"(id) {
-    modal("New " + id.replaceAll("_", " "), entryForm(id));
+    if (id === "shift") return ACTIONS["day-shift"](state.day || centralToday());
+    modal(id === "calendar" ? "Add work event" : "New " + id.replaceAll("_", " "), entryForm(id));
     attachForms();
   },
   form(id) {
@@ -840,6 +950,39 @@ export const ACTIONS = {
     e.target.closest(".structured").remove();
   },
 
+  "day-focus"(day) {
+    state.day = day;
+    state.view = "Day";
+    render();
+  },
+  "day-shift"(day) {
+    const start = fromCentralInput(day + "T06:00"),
+      end = fromCentralInput(day + "T18:00");
+    modal("Create shift", entryForm("shift", { title: "Day shift · " + day, payload: { start, end } }));
+    const form = $("#modal form.entry"),
+      { title, start: from, end: to, shift_type: type } = form.elements;
+    let customTime = false,
+      customTitle = false;
+    title.oninput = () => {
+      customTitle = true;
+    };
+    from.oninput = to.oninput = () => {
+      customTime = true;
+    };
+    type.onchange = () => {
+      if (!customTitle) title.value = type.value + " shift · " + day;
+      if (customTime) return;
+      const night = type.value === "Night";
+      from.value = day + (night ? "T18:00" : "T06:00");
+      to.value = night ? addDays(day, 1) + "T06:00" : day + "T18:00";
+    };
+    attachForms();
+  },
+  async dataset(kind) {
+    await ACTIONS.go("Records & Archive");
+    $("#archivekind").value = kind;
+    $("#archivekind").dispatchEvent(new Event("change"));
+  },
   "calendar-view"(id) {
     state.view = id;
     render();
@@ -940,28 +1083,38 @@ export const ACTIONS = {
     );
   },
 
-  "new-vendor"() {
+  "new-vendor"(_id, copy) {
+    const token = copy?.token || newKey();
     const min = state.cat.policy.vendor_distinct_contributors;
     formModal(
       "New vendor case",
       field("Company name", "title", "", "text", true) +
+        select("Sections 1 & 5 contributor", "owner1", people(), state.me.email) +
         [2, 3, 4].map((i) => select("Section " + i + " contributor", "owner" + i, people())).join("") +
-        select("Rebekah / authorized reviewer", "reviewer", people("vendor_reviewer")) +
+        select("Authorized reviewer", "reviewer", people("vendor_reviewer")) +
         select("Accounts Payable", "ap", people("ap")) +
-        `<p class="wide hint">You own sections 1 & 5. Sections must be assigned to ${min} different people, and the reviewer and AP approver cannot contribute sections.</p>`,
+        `<p class="wide hint">Select ${min} different contributors. The requester and contributors cannot approve this case.</p><span class="wide autosave" aria-live="polite"></span>`,
       (fd, key) =>
         post(
           "/vendor",
           {
             title: fd.get("title"),
-            owners: [state.me.email, ...[2, 3, 4].map((i) => fd.get("owner" + i))],
+            owners: [1, 2, 3, 4].map((i) => fd.get("owner" + i)),
             reviewer: fd.get("reviewer"),
             ap: fd.get("ap"),
           },
           { key },
-        ),
+        ).then(() => forget(key)),
       "Vendor case created",
+      token,
     );
+    const form = $("#generic");
+    form.dataset.key = token;
+    if (copy?.token) restore(form, copy);
+    const buffer = () =>
+      stash(form, "vendor-setup", "Vendor case · " + (form.elements.title.value || "New request"), snapshot(form));
+    form.addEventListener("input", buffer);
+    form.addEventListener("change", buffer);
   },
   vendor: (id) => vendorView(rec(id)),
   async "vendor-submit"(id) {
@@ -1008,18 +1161,18 @@ export const ACTIONS = {
   },
 
   document: (id) => documentView(rec(id)),
-  "new-document"() {
+  "new-document"(_id, copy) {
     const key = newKey();
     modal(
-      "Prepare actual PDF",
-      `<form id="doc-form" class="form">${field("Title", "title", "", "text", true)}<label>Flattened PDF file (10 MB max)</label>
-        <input name="pdf" type="file" accept="application/pdf" required><p>Preview the actual flattened PDF, then position each signature rectangle. Numeric coordinates remain available for accessibility. Minimum field 150 × 55 PDF points.</p>
+      "Prepare document",
+      `<p class="byline">Prepared by <b>${esc(state.me.name)}</b></p><form id="doc-form" class="form"><p class="autosave" aria-live="polite"></p>${field("Title", "title", "", "text", true)}<label>PDF file (10 MB maximum)</label>
+        <input name="pdf" type="file" accept="application/pdf" required><p>Select a signer, then click the page to position their signature. After refresh, reselect the original file.</p>
         <div class="row"><label for="pdf-preview-page">Page</label><input type="number" id="pdf-preview-page" value="1" min="1" max="150">${button("Load page preview", "pdf-preview")}</div>
           <p id="pdf-preview-status" class="hint" aria-live="polite"></p><div id="pdf-preview-stage" class="pdf-preview-stage">
           </div>
         <div id="signerfields"></div>${button("Add signature field", "add-signer")}
-        <fieldset><legend>External signer</legend><p class="hint">Optional. The one-time code is queued for the approved channel and is not shown here. Leave blank for internal signers only.</p>
-        ${field("External email", "external_email")}${field("External name", "external_name")}${field("Page", "external_page", "1", "number")}${field("X", "external_x", "72", "number")}${field("Y", "external_y", "200", "number")}${field("W", "external_w", "220", "number")}${field("H", "external_h", "65", "number")}</fieldset>
+        <details ${state.cat.policy.external_signing ? "" : "hidden"}><summary>External signer</summary><p class="hint">Optional. The one-time code is queued for the approved channel and is not shown here. Leave blank for internal signers only.</p>
+        ${field("External email", "external_email")}${field("External name", "external_name")}${field("Page", "external_page", "1", "number")}${field("X", "external_x", "72", "number")}${field("Y", "external_y", "200", "number")}${field("W", "external_w", "220", "number")}${field("H", "external_h", "65", "number")}</details>
         <button class="primary">Publish to signers</button>
         </form>`,
     );
@@ -1027,14 +1180,60 @@ export const ACTIONS = {
     pdfPreview = null;
     addSigner();
     const form = $("#doc-form");
+    form.dataset.key = key;
+    let originalHash = "";
+    const buffer = () =>
+      stash(form, "document", form.elements.title.value || "Prepare document", snapshot(form), {
+        rows: form.querySelectorAll(".signerrow").length,
+        hash: originalHash,
+      });
+    if (copy?.token) {
+      $("#signerfields").replaceChildren();
+      for (let i = 0; i < copy.meta.rows; i++) addSigner();
+      restore(form, copy);
+      originalHash = copy.meta.hash;
+      form.querySelector(".autosave").textContent = "Restored placement. Select the original PDF again.";
+    }
+    form.addEventListener("input", buffer);
+    form.addEventListener("click", (e) => {
+      if (e.target.closest("[data-act=add-signer],[data-act=remove-signer],#pdf-preview-stage")) queueMicrotask(buffer);
+    });
     form.querySelector("[name=pdf]").addEventListener("change", () => {
       pdfPreview = null;
-      previewSelection = null;
+      previewSelection = form.querySelector(".signerrow");
       $("#pdf-preview-stage").innerHTML = "";
-      $("#pdf-preview-status").textContent = "Load the page preview before positioning fields.";
+      $("#pdf-preview-page").value = 1;
+      $("#pdf-preview-status").textContent = "Preparing preview…";
+      const file = form.elements.pdf.files[0];
+      if (!file) {
+        $("#pdf-preview-status").textContent = "Choose a file to preview.";
+        return;
+      }
+      $("#modalerror").replaceChildren();
+      if (!form.elements.title.value) form.elements.title.value = file.name.replace(/\.pdf$/i, "");
+      mutate(async () => {
+        if (file.size > 10_000_000) throw new Error("Choose a PDF under 10 MB.");
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))).join(
+          ".",
+        );
+        if (copy?.meta?.hash && hash !== copy.meta.hash) {
+          form.elements.pdf.value = "";
+          throw new Error("This is a different PDF. Reselect the original or start a new document.");
+        }
+        originalHash = hash;
+        buffer();
+        await showPdfPreview();
+      }).then((ok) => {
+        if (!ok && form.isConnected)
+          $("#pdf-preview-status").textContent = "Preview unavailable. Check the message above.";
+      });
     });
     form.addEventListener("input", (e) => {
-      if (e.target.closest(".signerrow")) drawPreviewFields();
+      const row = e.target.closest(".signerrow");
+      if (row) {
+        previewSelection = row;
+        drawPreviewFields();
+      }
     });
     $("#pdf-preview-stage").onclick = (e) => {
       if (!pdfPreview || !previewSelection?.isConnected) return;
@@ -1083,7 +1282,8 @@ export const ACTIONS = {
             w: Number(fd.get("external_w")),
             h: Number(fd.get("external_h")),
           });
-        await post("/documents", { title: fd.get("title"), pdf, signers }, { key });
+        await post("/documents", { title: fd.get("title"), pdf, signers }, { key: form.dataset.key });
+        forget(form.dataset.key);
         await close();
         await reload();
         toast("Document assigned");
@@ -1099,10 +1299,12 @@ export const ACTIONS = {
   },
   "add-signer": () => {
     addSigner();
+    previewSelection = $("#signerfields").lastElementChild;
     drawPreviewFields();
   },
   "remove-signer"(id, e) {
     e.target.closest(".signerrow").remove();
+    if (!previewSelection?.isConnected) previewSelection = $("#signerfields").firstElementChild;
     drawPreviewFields();
   },
   sign(id) {
@@ -1138,24 +1340,38 @@ export const ACTIONS = {
     c.getContext("2d").clearRect(0, 0, c.width, c.height);
   },
 
-  "new-user"() {
+  "new-user"(email) {
+    const user = state.adminUsers.find((u) => u.email === email);
+    const roles = user?.roles || ["employee"];
+    const pending = state.cat.directory_link_required && !user?.linked;
     formModal(
-      "Enroll or update employee",
-      field("Email", "email", "", "email", true) +
-        field("Display name", "name", "", "text", true) +
-        field("Verified OIDC subject (if OIDC)", "subject") +
-        select("Roles", "roles", ROLES, ["employee"], { multiple: true }) +
-        `<label><input type="checkbox" class="checkbox" name="enabled" checked> Enabled</label>`,
-      (fd) =>
-        post("/admin/users", {
-          email: fd.get("email"),
+      user ? "Edit employee" : "Enroll employee",
+      field("Work email", "email", user?.email || "", "email", true) +
+        field("Display name", "name", user?.name || "", "text", true) +
+        `<fieldset class="wide"><legend>Roles · select all that apply</legend><div class="role-grid">${ROLES.map((k) => `<label><input type="checkbox" class="checkbox" name="roles" value="${k}" ${roles.includes(k) ? "checked" : ""}>${esc(label(k))}</label>`).join("")}</div></fieldset>` +
+        (pending
+          ? '<p class="wide notice">Access stays off until IT links the verified company sign-in. You can save roles now.</p><details class="wide"><summary>IT only · Link company sign-in</summary>' +
+            field("Verified company account ID", "verified") +
+            "</details>"
+          : "") +
+        `<label class="wide"><input type="checkbox" class="checkbox" name="enabled" ${(user?.enabled ?? true) ? "checked" : ""}> Enable access when linked</label>`,
+      async (fd) => {
+        const assigned = fd.getAll("roles");
+        if (!assigned.length) throw new Error("Choose at least one role.");
+        const address = fd.get("email").trim().toLowerCase();
+        if (!user && state.adminUsers.some((u) => u.email === address))
+          throw new Error("Already enrolled. Choose Edit roles beside that employee.");
+        return post("/admin/users", {
+          email: address,
           name: fd.get("name"),
-          subject: fd.get("subject"),
-          roles: fd.getAll("roles"),
+          roles: assigned,
           enabled: fd.has("enabled"),
-        }),
-      "Employee saved",
+          ...(fd.get("verified") ? { subject: fd.get("verified") } : {}),
+        });
+      },
+      "Employee access saved",
     );
+    if (user) $("#generic #email").readOnly = true;
   },
   "new-location"() {
     formModal(
@@ -1203,18 +1419,27 @@ export const ACTIONS = {
   },
   "audit-more": () => loadAudit(state.auditNext),
 
+  "download-template"(format) {
+    return download("/schedule/template?format=" + format, null, "SLIOps-Schedule." + format);
+  },
   "schedule-import"() {
     modal(
       "Import employee schedule",
-      `<p>Use the original row-based WOS CSV or XLSX export. Exactly ${state.cat.policy.shift_operators} operators per shift, mapped station keys and Central time are required. Preview changes nothing; publishing is all-or-nothing.</p>
+      `<div class="row">${button("Excel template", "download-template", "xlsx")}${button("CSV template", "download-template", "csv")}</div>
+      <p>Use one row per employee and site. Group ${state.cat.policy.shift_operators} operators with the same date, hours and Day or Night label. Excel includes employee and site lists. Enter Central time as HH:MM and dates as YYYY-MM-DD.</p>
         <form id="schedule-import-form" class="form"><label for="schedule-file">Schedule file</label>
           <input id="schedule-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
         <button class="primary">Validate and preview</button></form><div id="schedule-preview">
           </div>`,
     );
+    $("#schedule-file").onchange = () => {
+      $("#schedule-preview").replaceChildren();
+      $("#modalerror").replaceChildren();
+    };
     $("#schedule-import-form").onsubmit = (e) => {
       e.preventDefault();
       mutate(async () => {
+        $("#schedule-preview").replaceChildren();
         const file = $("#schedule-file").files[0];
         if (!file || file.size > 2_000_000) throw new Error("Choose a CSV or XLSX under 2 MB");
         const source = file.name.toLowerCase().endsWith(".xlsx")
@@ -1222,6 +1447,7 @@ export const ACTIONS = {
           : { csv: await file.text() };
         source.include_duties = true;
         const preview = await post("/schedule/import", source);
+        if (!e.target.isConnected || $("#schedule-file").files[0] !== file) return;
         $("#schedule-preview").innerHTML = card(
           "Validated preview",
           table(
@@ -1239,10 +1465,11 @@ export const ACTIONS = {
                   preview.duties.map((d) => [esc(d.category), esc(name(d.email)), esc(fmt(d.start)), esc(fmt(d.end))]),
                 )
               : "") +
-            `<button type="button" class="primary" id="confirm-import">Publish ${preview.count} schedule record(s)</button>`,
+            `<button type="button" class="primary" id="confirm-import">Publish ${preview.count} ${preview.duties?.length ? "schedule record(s)" : "shift(s)"}</button>`,
         );
         $("#confirm-import").onclick = () =>
           mutate(async () => {
+            if ($("#schedule-file").files[0] !== file) throw new Error("Preview this file before publishing.");
             await post("/schedule/import", { ...source, publish: true, fingerprint: preview.fingerprint });
             await close();
             await reload();
@@ -1367,22 +1594,61 @@ export const ACTIONS = {
   },
   async "mx-discovery"() {
     const x = await get("/integrations/maintainx");
+    state.discovery = x;
+    const index = new Map(x.locations.map((l) => [l.id, l]));
+    const path = (l) => {
+      const names = [],
+        seen = new Set();
+      while (l && !seen.has(l.id) && seen.size < 40) {
+        names.unshift(l.name);
+        seen.add(l.id);
+        l = index.get(l.parent_id);
+      }
+      return names.join(" / ");
+    };
+    const tree = x.locations.map((l) => ({ ...l, path: path(l) })).sort((a, b) => a.path.localeCompare(b.path));
     modal(
       "MaintainX discovery",
-      x.snapshot
-        ? `<p>Snapshot ${esc(fmt(x.snapshot.captured_at))} · ${x.snapshot.location_count} locations · ${x.snapshot.asset_count} assets. Map a site by adding its MaintainX ID to the location.</p>` +
+      (x.sync_status?.status === "failed"
+        ? '<p class="notice">The latest refresh failed. Check access and retry the sync. Previously linked sites are preserved.</p>'
+        : "") +
+        (x.snapshot
+          ? `<p>Snapshot ${esc(fmt(x.snapshot.captured_at))} · ${x.snapshot.location_count} locations · ${x.snapshot.asset_count} assets. Link the sites your team uses. Child locations and equipment inherit the parent site.</p>` +
             table(
-              ["MaintainX location", "MaintainX ID", "Parent ID", "Mapping"],
-              x.locations.map((l) => [
-                esc(l.name),
+              ["Location path", "MaintainX ID", "Mapping"],
+              tree.map((l) => [
+                esc(l.path),
                 esc(l.id),
-                esc(l.parent_id),
-                badge(l.mapped ? "Mapped" : "Review required", l.mapped ? "published" : "draft"),
+                l.mapped ? badge("Mapped", "published") : button("Link site", "link-site", l.id),
               ]),
             )
-        : empty(
-            "No completed MaintainX snapshot. Configure the protected key and run python -m app.manage maintainx-sync.",
-          ),
+          : empty("No completed MaintainX sync. Ask IT to connect this environment and run the first sync.")),
+    );
+  },
+  "link-site"(id) {
+    const x = state.discovery;
+    const l = x.locations.find((row) => row.id === id);
+    const eligible = state.cat.locations.filter((site) => !site.external_ids.MaintainX);
+    formModal(
+      "Link " + l.name,
+      select(
+        "SLIOps site",
+        "site",
+        [
+          { value: "__new__", label: "Create site · " + l.name },
+          ...eligible.map((site) => ({ value: site.id, label: site.name })),
+        ],
+        eligible.find((site) => site.name.toLowerCase() === l.name.toLowerCase())?.id || "",
+      ) +
+        '<label class="wide"><input class="checkbox" type="checkbox" name="confirm" required> I verified this site and its equipment mapping.</label>',
+      (fd) =>
+        post("/admin/locations/link-maintainx", {
+          snapshot: x.snapshot.id,
+          maintainx_id: id,
+          site_id: fd.get("site") === "__new__" ? null : fd.get("site"),
+          approve: fd.has("confirm"),
+        }),
+      "Site linked",
     );
   },
   async "ack-inline"(id) {

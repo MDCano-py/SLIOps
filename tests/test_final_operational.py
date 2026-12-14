@@ -210,10 +210,8 @@ class FileWorkflows(Fixtures):
 
     def test_pdf_preview_authorization_and_dimensions(self):
         import base64
-        import shutil
 
-        if not shutil.which("pdftoppm"):
-            self.skipTest("Poppler PDF renderer not installed")
+        # Harness supplies pdftoppm when present, otherwise the local pypdfium2 renderer.
         payload = {"pdf": base64.b64encode(self.pdf_bytes()).decode(), "page": 1}
         self.req("POST", "/documents/preview", payload, user="employee", code=422)
         result = self.req("POST", "/documents/preview", payload, user="legal").json()

@@ -18,7 +18,8 @@ from app.maintainx import mapped_assets, mapped_work_orders
 # ------------------------------------------------------------------ validators
 def validate_shift_log(ctx, q, u, p, state, old):
     # Operators may report against any active site (CR-010); reading site history is scoped.
-    ctx.location(q, p.get("location"))
+    if state != "draft" or p.get("location") or p.get("asset_id"):
+        ctx.location(q, p.get("location"))
     if p.get("asset_id"):
         need(isinstance(p["asset_id"], str), "Invalid asset")
         asset = next((a for a in mapped_assets(q, p["location"])["assets"] if a["id"] == p["asset_id"]), None)
@@ -30,8 +31,8 @@ def validate_shift_log(ctx, q, u, p, state, old):
         for key in ("asset_id", "asset_source", "asset_snapshot_id", "asset_name"):
             p.pop(key, None)
     need(p.get("category") in CATEGORIES, "Invalid category")
-    text(p.get("summary"), "Summary", 200)
-    text(p.get("details", ""), "Observation")
+    text(p.get("summary", ""), "Summary", 200, state != "draft")
+    text(p.get("details", ""), "Observation", 4000, state != "draft")
     p["start"] = timestamp(p.get("start"))
     p["end"] = timestamp(p["end"]) if p.get("end") else None
     need(not p["end"] or p["end"] >= p["start"], "End precedes start")
@@ -161,6 +162,8 @@ def validate_board(kind):
             need(p["assignees"], "Task requires an assignee")
             if old:  # Progress changes go through the progress endpoint so they are attributed.
                 p["progress"] = old["payload"].get("progress", 0)
+        if kind == "calendar" and state == "submitted":
+            need(p.get("due"), "Choose an event date and time")
         if p.get("due"):
             p["due"] = timestamp(p["due"])
         if kind == "sop":

@@ -8,6 +8,8 @@ ARTIFACT_URI="${3:?s3 uri or local zip}"
 EXPECTED_SHA="${4:?sha256}"
 API_COMPAT_BACKEND="${5:-1}"
 
+[[ "$TARGET" == staging ]] || { echo "Only staging authorized by this patch"; exit 2; }
+[[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$ && "$EXPECTED_SHA" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Invalid release or checksum"; exit 2; }
 case "$TARGET" in
   staging|production) ;;
   *) echo "invalid target"; exit 2 ;;
@@ -17,6 +19,8 @@ UI_ROOT="/opt/sliops-ui-${TARGET}"
 RELEASES="${UI_ROOT}/releases"
 WORK="${UI_ROOT}/.incoming"
 mkdir -p "$RELEASES" "$WORK"
+chmod 0755 "$RELEASES"
+chmod 0700 "$WORK"
 
 STAGE="${WORK}/${RELEASE_ID}.partial"
 FINAL_ZIP="${WORK}/${RELEASE_ID}.zip"
@@ -36,28 +40,11 @@ if [[ "$ACTUAL" != "$EXPECTED_SHA" ]]; then
   exit 3
 fi
 
-unzip -q "$FINAL_ZIP" -d "$STAGE"
+python3 "$(dirname "$0")/verify-artifact.py" ui "$RELEASE_ID" "$FINAL_ZIP" "$STAGE"
 PKG="${STAGE}/${RELEASE_ID}"
-if [[ ! -f "${PKG}/index.html" || ! -f "${PKG}/release.manifest.json" ]]; then
-  echo "UI package missing index.html or release.manifest.json"
-  rm -rf "$STAGE" "$FINAL_ZIP"
-  exit 4
-fi
 
-# Reject backend/secrets/dumps smuggled into a UI package.
-while IFS= read -r -d '' f; do
-  base="$(basename "$f")"
-  ext="${base##*.}"
-  case "$base" in
-    .env|requirements.txt|requirements-dev.txt|pyproject.toml|Dockerfile|docker-compose.yml)
-      echo "forbidden file in UI package: $f"; exit 5 ;;
-  esac
-  case ".$ext" in
-    .py|.pyc|.pyo|.env|.pem|.key|.p12|.pfx|.sql|.dump|.sqlite|.db|.ps1|.sh)
-      echo "forbidden suffix in UI package: $f"; exit 5 ;;
-  esac
-done < <(find "$PKG" -type f -print0)
-
+# Read the actual running backend contract, not a client-supplied compatibility claim.
+API_COMPAT_BACKEND="$(curl -fsS http://127.0.0.1:3012/health | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["service"]=="sliops-next" and h["status"]=="ok"; print(h["api_compat"])')"
 REQUIRED="$(python3 -c "import json;print(json.load(open('${PKG}/release.manifest.json'))['api_compat_required'])")"
 if [[ "${REQUIRED%%.*}" != "${API_COMPAT_BACKEND%%.*}" ]]; then
   echo "api_compat incompatible: ui=$REQUIRED backend=$API_COMPAT_BACKEND"
@@ -65,8 +52,10 @@ if [[ "${REQUIRED%%.*}" != "${API_COMPAT_BACKEND%%.*}" ]]; then
 fi
 
 DEST="${RELEASES}/${RELEASE_ID}"
-rm -rf "$DEST"
+[[ ! -e "$DEST" ]] || { echo "Immutable release already exists"; exit 7; }
 mv "$PKG" "$DEST"
+chmod -R a+rX "$DEST"
+find "$DEST" -type d -exec chmod 0755 {} +
 rm -rf "$STAGE"
 # Keep zip briefly for interrupted-transfer forensics; replace with verified copy marker.
 echo "$ACTUAL" > "${DEST}/.artifact.sha256"
@@ -76,11 +65,7 @@ TMP="${UI_ROOT}/.current-next-$$"
 ln -sfn "$DEST" "$TMP"
 mv -Tf "$TMP" "$CURRENT"
 
-# Frontend-only: reload Nginx config; never restart sliops backend units.
-if command -v nginx >/dev/null 2>&1; then
-  nginx -t
-  systemctl reload nginx
-fi
+# Nginx follows the current symlink; no service reload required.
 
 python3 - <<PY
 import json

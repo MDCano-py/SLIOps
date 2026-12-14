@@ -44,6 +44,7 @@ def validate_shift(ctx, q, u, p, state, old):
         # Overlap is a cross-record invariant: serialize schedule publication only.
         q.lock("schedule")
         from app.domains.completion import check_duty_overlap
+
         for email in emails:
             check_duty_overlap(q, email, p["start"], p["end"])
         overlap = "starts_at < ? AND ? < ends_at AND shift_id <> ? AND published=1"
@@ -99,6 +100,25 @@ def register(api, ctx):
             audit(q, u["email"], "shift." + target, rid, {"reason": reason, "revision": out["revision"]})
             return out
 
+    @api.get("/api/schedule/template")
+    def template(req: Request, format: str = "xlsx"):
+        from fastapi.responses import Response
+
+        from app.schedule_import import COLUMNS, schedule_template
+
+        need(format in ("xlsx", "csv"), "Choose CSV or Excel")
+        with db.tx(True) as q:
+            user = ctx.actor(q, req)
+            ctx.opgate(q, user)
+            need(can_manage(user), "Supervisor required")
+            data = schedule_template(q, ctx.policy.shift_operators) if format == "xlsx" else (",".join(COLUMNS) + "\r\n").encode()
+            audit(q, user["email"], "schedule.template", "schedule", {"format": format})
+        return Response(
+            data,
+            media_type="text/csv" if format == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="SLIOps-Schedule.{format}"'},
+        )
+
     @api.post("/api/schedule/import")
     def schedule_import(req: Request, b: dict):
         """Preview (default) or atomically publish a WOS schedule CSV. Publishing needs the preview fingerprint."""
@@ -125,16 +145,33 @@ def register(api, ctx):
                             "CSV contains overlapping location coverage",
                         )
             from app.domains.completion import check_duty_overlap
+
             for i, duty in enumerate(duties):
                 ctx.users_valid(q, [duty["email"]])
                 text(duty["notes"], "Duty notes", 2000, False)
                 need(duty["start"] > now(), "Imported duties must be future assignments")
                 check_duty_overlap(q, duty["email"], duty["start"], duty["end"])
-                need(not q.one("SELECT 1 AS ok FROM shift_assignments WHERE email=? AND published=1 AND starts_at<? AND ends_at>? LIMIT 1", (duty["email"], duty["end"], duty["start"])), "Duty overlaps existing operator coverage")
+                need(
+                    not q.one(
+                        "SELECT 1 AS ok FROM shift_assignments WHERE email=? AND published=1 AND starts_at<? AND ends_at>? LIMIT 1",
+                        (duty["email"], duty["end"], duty["start"]),
+                    ),
+                    "Duty overlaps existing operator coverage",
+                )
                 for other in duties[:i]:
-                    need(not (duty["email"] == other["email"] and duty["start"] < other["end"] and other["start"] < duty["end"]), "Overlapping duties in roster")
+                    need(
+                        not (duty["email"] == other["email"] and duty["start"] < other["end"] and other["start"] < duty["end"]),
+                        "Overlapping duties in roster",
+                    )
                 for shift in groups:
-                    need(not (duty["email"] in {a["email"] for a in shift["assignments"]} and duty["start"] < shift["end"] and shift["start"] < duty["end"]), "Duty overlaps imported operator coverage")
+                    need(
+                        not (
+                            duty["email"] in {a["email"] for a in shift["assignments"]}
+                            and duty["start"] < shift["end"]
+                            and shift["start"] < duty["end"]
+                        ),
+                        "Duty overlaps imported operator coverage",
+                    )
             fingerprint = digest({"shifts": groups, "duties": duties}) if mixed else digest(groups)
             if b.get("publish") is not True:
                 return {"count": len(groups) + len(duties), "fingerprint": fingerprint, "shifts": groups, "duties": duties}
@@ -159,7 +196,15 @@ def register(api, ctx):
             for duty in duties:
                 r = save(q, u["email"], "duty", duty["category"], duty, [duty["email"]], "published")
                 ids.append(r["id"])
-                notify(q, duty["email"], r["id"], "Scheduled duty: " + duty["category"], kind="schedule", dedupe="duty:" + r["id"], channels=ctx.policy.notify_channels)
+                notify(
+                    q,
+                    duty["email"],
+                    r["id"],
+                    "Scheduled duty: " + duty["category"],
+                    kind="schedule",
+                    dedupe="duty:" + r["id"],
+                    channels=ctx.policy.notify_channels,
+                )
             audit(q, u["email"], "schedule.import", "schedule", {"fingerprint": fingerprint, "record_ids": ids})
             return {"count": len(ids), "ids": ids}
 

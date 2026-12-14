@@ -131,13 +131,15 @@ export function modal(title, content) {
     `<div class="head"><h2>${esc(title)}</h2>${button("Close", "close")}</div><div id="modalerror" role="alert">
       </div>${content}`;
   if (!$("#modal").open) $("#modal").showModal();
+  $("#modal").scrollTop = 0;
 }
 /** Run ``fn`` once when the dialog next closes (used to flush autosaves). */
 export const onClose = (fn) => closeHooks.push(fn);
 export async function close() {
   while (closeHooks.length) {
     try {
-      await closeHooks.shift()();
+      await closeHooks[0]();
+      closeHooks.shift();
     } catch (e) {
       showError(e);
       return; // Keep the dialog open so unsaved work is not lost.
@@ -204,8 +206,12 @@ export class Autosaver {
         this.dirty = false;
         this.status("Saving…");
         try {
-          await this.save();
+          const result = await this.save();
           this.failed = false;
+          if (result === false) {
+            this.status("Saved in this tab · complete required fields to sync", "draft");
+            continue;
+          }
           this.status(
             "Saved " + new Date().toLocaleTimeString("en-US", { timeZone: "America/Chicago", timeStyle: "short" }),
             "published",

@@ -3,3 +3,5 @@
 ruff==0.16.9
 pip-audit==2.10.1
 playwright==1.63.0
+# Fallback for Windows preview without Poppler.
+pypdfium2==5.6.0

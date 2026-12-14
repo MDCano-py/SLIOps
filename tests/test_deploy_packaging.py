@@ -121,7 +121,7 @@ class DeployPackagingTests(unittest.TestCase):
             releases = Path(tmp) / "releases"
             info = build_ui_package(release_id="rel-c", commit="ddd", out_dir=out)
             # Simulate leftover partial from a prior interrupted extract.
-            partial = releases / f".partial-rel-c-99999"
+            partial = releases / ".partial-rel-c-99999"
             partial.mkdir(parents=True)
             (partial / "junk").write_text("x", encoding="utf-8")
             extract_and_activate_ui(out / info["artifact"], releases, expected_sha256=info["sha256"])

@@ -182,7 +182,9 @@ def run_worker(db, interval: float = 5.0):  # pragma: no cover - long-running lo
         try:
             from app.domains.external_signing import deliver_external_batch
 
-            delivered = deliver_batch(db, channels) + deliver_external_batch(db, channels)
+            delivered = deliver_batch(db, channels)
+            if os.environ.get("SLIOPS_EXTERNAL_SIGNING", "off").strip().lower() in ("1", "true", "on", "yes"):
+                delivered += deliver_external_batch(db, channels)
             if not delivered:
                 time.sleep(interval)
         except Exception:

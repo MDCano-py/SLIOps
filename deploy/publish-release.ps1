@@ -27,10 +27,10 @@ $common = @{
 
 Write-Host "=== Full release: backend ==="
 & $be @common -SkipMigrate:$SkipMigrate
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Backend publish failed" }
+
 
 Write-Host "=== Full release: UI ==="
 & $ui @common
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "UI publish failed" }
+
 
 Write-Host "Full release completed for $Target."

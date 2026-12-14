@@ -271,3 +271,96 @@ def split_roster(q, raw):
     if not operators and not duties:
         fail(422, "No assignments found")
     return (parse(q, buffer.getvalue()) if operators else []), duties
+
+
+def schedule_template(q, slots):
+    """Use the same headers and active lookup values that the importer validates."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.workbook.defined_name import DefinedName
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    from app.domains.completion import DUTY_CATEGORIES
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Schedule"
+    ws.freeze_panes = "D2"
+    ws.append(COLUMNS)
+    ws.sheet_view.showGridLines = False
+    guide = wb.create_sheet("Instructions")
+    guide.sheet_view.showGridLines = False
+    guide.column_dimensions["A"].width = 108
+    for i, line in enumerate(
+        [
+            "Operations schedule    /    Central time",
+            "Use the Schedule tab. Keep row 1 unchanged. Each row assigns one person to one site.",
+            "Choose an enrolled email from the list. Leave employee_name blank unless using a unique name instead.",
+            "For operators choose a site and Operator. Repeat an operator on another row for each additional site.",
+            f"Give exactly {slots} distinct operators the same date, start, end and Day or Night label. Assign each site once.",
+            "Use the starting date (YYYY-MM-DD) and 24-hour times (HH:MM). An earlier end time means the next day.",
+            "For other duties choose a category such as Driver. Sites are optional for duties. Notes apply to duties only.",
+            "Leave unused rows empty. Use values only. Save as XLSX and select Validate and preview before publishing.",
+            "The Directory tab shows current employees, operator eligibility and site keys. Keep this file internal.",
+        ],
+        1,
+    ):
+        c = guide.cell(i, 1, line)
+        c.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
+        guide.row_dimensions[i].height = 40
+        c.fill = PatternFill("solid", fgColor="ECF5F2" if i % 2 else "F6F9F8")
+    lookup = wb.create_sheet("Directory")
+    lookup.freeze_panes = "A2"
+    lookup.append(["Employee email", "Employee name", "Operator eligible", "Site key", "Site name", "Category", "Shift"])
+    staff = q.all("SELECT email,name,roles FROM users WHERE enabled=1 ORDER BY name,email")
+    sites = q.all("SELECT id,name,external_ids FROM locations WHERE active=1 ORDER BY name,id")
+    idx = station_index(q)
+
+    def plain(row, col, value):
+        cell = lookup.cell(row, col, str(value))
+        cell.data_type = "s"
+
+    for i, person in enumerate(staff, 2):
+        plain(i, 1, person["email"])
+        plain(i, 2, person["name"])
+        plain(i, 3, "Yes" if "operator" in json.loads(person["roles"]) else "No")
+    for i, site in enumerate(sites, 2):
+        keys = [json.loads(site["external_ids"]).get("station_key"), site["name"], site["id"]]
+        selected = next((k for k in keys if k and idx.get(k.casefold()) == {site["id"]}), None)
+        if selected:
+            plain(i, 4, selected)
+        plain(i, 5, site["name"])
+    for i, category in enumerate(("Operator", *DUTY_CATEGORIES), 2):
+        plain(i, 6, category)
+    plain(2, 7, "Day")
+    plain(3, 7, "Night")
+    for sheet, widths in [(ws, (37, 27, 33, 18, 17, 17, 27, 17, 38)), (lookup, (38, 30, 21, 35, 35, 22, 15)), (guide, ())]:
+        for i, width in enumerate(widths, 1):
+            sheet.column_dimensions[get_column_letter(i)].width = width
+        sheet.row_dimensions[1].height = 31
+        for c in sheet[1]:
+            c.fill = PatternFill("solid", fgColor="124A45")
+            c.font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+            c.alignment = Alignment(vertical="center", indent=1)
+    for col, source, n in [("A", "A", len(staff)), ("C", "D", len(sites)), ("G", "F", len(DUTY_CATEGORIES) + 1), ("H", "G", 2)]:
+        if n:
+            name = {"A": "EmployeeEmails", "C": "SiteKeys", "G": "JobCategories", "H": "ShiftTypes"}[col]
+            wb.defined_names.add(DefinedName(name, attr_text=f"'Directory'!${source}$2:${source}${n + 1}"))
+            dv = DataValidation(
+                type="list",
+                formula1=name,
+                allow_blank=True,
+                showErrorMessage=True,
+                error="Choose a value from the list on the Directory tab.",
+            )
+            ws.add_data_validation(dv)
+            dv.add(f"{col}2:{col}{MAX_ROWS + 1}")
+    for i in range(2, 302):
+        for j in range(1, 10):
+            c = ws.cell(i, j)
+            c.fill = PatternFill("solid", fgColor="ECF5F2" if ((i - 2) // max(1, slots)) % 2 == 0 else "F6F9F8")
+            c.number_format = "yyyy-mm-dd" if j == 4 else ("hh:mm" if j in (5, 6) else "@")
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()

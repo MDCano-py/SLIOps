@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=${PYTHON:-.venv/bin/python}
-deploy/lint.sh
+bash deploy/lint.sh
 echo "== API, security, migration and concurrency tests (SQLite) =="
 SLIOPS_TEST_DATABASE_URL= "$PY" -m unittest discover -s tests -p 'test_*.py' -t .
 if [[ -n "${SLIOPS_TEST_DATABASE_URL:-}" ]]; then
@@ -16,4 +16,6 @@ fi
 echo "== Chromium end-to-end (production CSP) =="
 "$PY" -m tests.browser_smoke
 "$PY" -m tests.browser_features
+"$PY" -m tests.browser_release
+"$PY" -m tests.browser_workspace
 echo "All pre-staging checks passed. This is not production acceptance."

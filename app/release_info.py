@@ -9,7 +9,7 @@ from pathlib import Path
 from app.core.schema import MIGRATIONS
 
 # Increment when a UI package requires a newer backend contract.
-API_COMPAT_VERSION = "1"
+API_COMPAT_VERSION = "2"
 
 ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN_UI_SUFFIXES = (

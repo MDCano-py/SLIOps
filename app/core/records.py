@@ -36,6 +36,37 @@ def save(q, actor: str, kind: str, title: str, payload: dict, audience, state: s
     rid = old["id"] if old else uid()
     rev = old["revision"] + 1 if old else 1
     owner = old["owner"] if old else actor
+    # Freeze attribution on first save. Never take names or identity from form fields.
+    if kind in {
+        "form",
+        "handover",
+        "shift_log",
+        "document",
+        "safety_form",
+        "calendar",
+        "working",
+        "task",
+        "note",
+        "sop",
+        "shift",
+    }:
+        previous = old["payload"] if old else {}
+        author = q.one("SELECT name FROM users WHERE email=?", (owner,))
+        prepared = previous.get("prepared_by") if old and old.get("revision") else None
+        payload = dict(payload)
+        payload["prepared_by"] = (
+            prepared
+            if isinstance(prepared, dict) and prepared.get("email") == owner and isinstance(prepared.get("name"), str)
+            else {"email": owner, "name": author["name"] if author else owner}
+        )
+        payload.pop("submitted_by", None)
+        if previous.get("submitted_by") and old["state"] != "draft":
+            payload["submitted_by"] = previous["submitted_by"]
+        elif state in {"submitted", "published", "pending_signatures", "pending_approval", "approved"} and (
+            not old or old["state"] == "draft"
+        ):
+            person = q.one("SELECT name FROM users WHERE email=?", (actor,))
+            payload["submitted_by"] = {"email": actor, "name": person["name"] if person else actor, "at": at}
     record = dict(
         id=rid,
         kind=kind,

@@ -27,6 +27,8 @@ $ErrorActionPreference = "Stop"
 
 $repo = Get-RepoRoot
 $commit = Get-GitCommit -RepoRoot $repo
+if (-not $LocalDryRun -and (git -C $repo status --porcelain)) { throw "Commit and review all changes before publishing." }
+if ($Target -ne "staging" -and -not $LocalDryRun) { throw "Production deployment disabled in tonight staging patch; separate production infrastructure acceptance required." }
 Assert-Target -Target $Target -ApproveProduction:$ApproveProduction -ApprovedRevision $ApprovedRevision -Commit $commit
 $releaseId = New-ReleaseId -Commit $commit
 if (-not $OutDir) { $OutDir = Join-Path $repo "deploy\artifacts\backend" }
@@ -45,7 +47,7 @@ if ($LocalDryRun) {
 $cfg = Get-DeployConfig -Target $Target
 $s3Uri = "s3://$($cfg.artifactBucket)/$($cfg.artifactPrefix)/backend/$($info.artifact)"
 Publish-ArtifactToS3 -LocalPath $zip -S3Uri $s3Uri
-$migrate = if ($SkipMigrate) { "0" } else { "1" }
+$migrate = "0" # Owner migrations are an explicit separate operation.
 $approved = if ($Target -eq "production") { $ApprovedRevision } else { "" }
 Invoke-SsmRemoteScript -InstanceId $cfg.instanceId -RemoteScript $cfg.remoteBackendScript -Parameters @(
     $Target, $releaseId, $s3Uri, $info.sha256, $approved, $migrate

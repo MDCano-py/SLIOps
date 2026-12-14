@@ -15,11 +15,7 @@ import {
   admin,
   unread,
   canReopen,
-  centralToday,
   centralDate,
-  addDays,
-  weekday,
-  fromCentralInput,
   post,
   get,
   upsert,
@@ -46,7 +42,9 @@ import {
   showError,
 } from "./components.js";
 import { entryForm, handoverLauncher, attachForms } from "./forms.js";
-import { safetyPanel, showSafetyRecord } from "./safety.js";
+import { showSafetyRecord } from "./safety.js";
+import { recoveryPanel } from "./recovery.js";
+import { calendar, forms, startCenter, bindCatalog, launchShift, reports, label } from "./workspace.js";
 
 const KINDS = [
   "shift_log",
@@ -122,6 +120,7 @@ function home() {
       "Assignments, operational records and information in one place.",
       button("Search SLIOps", "workspace-search"),
     ) +
+    recoveryPanel() +
     (state.notices.length
       ? `<div class="notice">${state.notices.length} mandatory notice(s) awaiting acknowledgement ${primary("Review notices", "notices")}</div>`
       : "") +
@@ -163,6 +162,7 @@ function myWork() {
   const drafts = state.records.filter((r) => r.owner === state.me.email && r.state === "draft");
   return (
     head("My Work", "Assignments, drafts and notifications from shared workflows.") +
+    recoveryPanel() +
     card(
       "Pending notices",
       state.notices.length
@@ -228,7 +228,7 @@ function controlRoom() {
       <p>${esc(a.locations.map(locName).join(", "))}</p><p class="sub">Until ${esc(fmt(a.shift.payload.end))}</p>`,
             )
             .join("")
-        : empty("No current published assignment."),
+        : "<p>You have no current assignment.</p>" + launchShift(),
     )}${card(
       "Active shift coverage",
       manage()
@@ -255,18 +255,26 @@ function controlRoom() {
     }
   } else if (tab === "Shift Log") {
     const f = state.filters;
-    const rs = by("shift_log").filter(
-      (r) =>
-        (!f.category || r.payload.category === f.category) &&
-        (!f.location || r.payload.location === f.location) &&
-        (!f.date || centralDate(r.payload.start) === f.date),
-    );
+    const rs = by("shift_log")
+      .filter((r) => r.state !== "draft")
+      .filter(
+        (r) =>
+          (!f.category || r.payload.category === f.category) &&
+          (!f.location || r.payload.location === f.location) &&
+          (!f.date || centralDate(r.payload.start) === f.date),
+      );
     h +=
-      `<details class="card" open><summary>Filter continuous shift log</summary><form id="filter" class="fieldgrid">${select("Category", "category", state.cat.categories, f.category || "", { optional: true })}
+      `<details class="card"><summary>Filter continuous shift log</summary><form id="filter" class="fieldgrid">${select("Category", "category", state.cat.categories, f.category || "", { optional: true })}
         ${select("Location", "location", locations(), f.location || "", { optional: true })}
         ${field("Event date (Central)", "date", f.date || "", "date")}<button>Apply filters</button>
         </form></details>` +
-      `<div class="section">${card("Record Shift Event", entryForm("shift_log"))}</div>` +
+      `<div class="section">${card(
+        "Record Shift Event",
+        entryForm(
+          "shift_log",
+          by("shift_log").find((r) => r.owner === state.me.email && r.state === "draft"),
+        ),
+      )}</div>` +
       `<div class="section">${card(
         "Continuous Shift Log",
         rs.length
@@ -282,7 +290,9 @@ function controlRoom() {
                     ? " " + badge(r.payload.priority, "closed")
                     : ""),
                 esc(r.payload.summary) + '<br><span class="sub">' + esc(r.payload.details) + "</span>",
-                esc(name(r.owner)) + "<br>" + esc(fmt(r.created)),
+                esc(r.payload.submitted_by?.name || name(r.owner)) +
+                  "<br>" +
+                  esc(fmt(r.payload.submitted_by?.at || r.created)),
                 button("History", "history", r.id) + button("Open", "open", r.id),
               ]),
             )
@@ -292,6 +302,10 @@ function controlRoom() {
     h +=
       card("Create or continue handover", handoverLauncher()) +
       `<div class="section">${card("Handover history", recordTable(by("handover")))}</div>`;
+  } else if (tab === "Ops Calendar") {
+    h +=
+      `<div class="calendar-bar"><h2>Work calendar</h2><div class="row">${primary("Add event", "new-record", "calendar")}${button("Add task", "new-record", "task")}${manage() ? button("Create shift", "new-record", "shift") : ""}${button("Job Board", "go", "Job Board")}</div></div>` +
+      calendar(true);
   } else if (tab === "Reports") {
     h += card(
       "Historical reports",
@@ -303,64 +317,11 @@ function controlRoom() {
       "Notes & MOC": "note",
       Tasks: "task",
       SOPs: "sop",
-      "Ops Calendar": "calendar",
     }[tab];
     const canCreate = kind !== "sop" || manage();
     h += card(tab, (canCreate ? primary("New record", "new-record", kind) : "") + recordTable(by(kind)));
   }
   return h;
-}
-
-function calendar() {
-  const anchor = state.day || centralToday();
-  let start = anchor,
-    n = 1;
-  if (state.view === "Week") {
-    start = addDays(anchor, -weekday(anchor));
-    n = 7;
-  } else if (state.view === "Month") {
-    const first = anchor.slice(0, 8) + "01";
-    start = addDays(first, -weekday(first));
-    n = 42;
-  }
-  const month = anchor.slice(0, 7);
-  const today = centralToday();
-  const days = Array.from({ length: n }, (_, i) => {
-    const day = addDays(start, i);
-    const from = fromCentralInput(day + "T00:00"),
-      to = fromCentralInput(addDays(day, 1) + "T00:00");
-    const rs = [...by("shift"), ...by("duty")].filter(
-      (r) => r.payload.start < to && r.payload.end > from && r.state !== "cancelled",
-    );
-    const label = new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
-      timeZone: "UTC",
-      weekday: state.view === "Month" ? undefined : "short",
-      month: "short",
-      day: "numeric",
-    });
-    const cls = [
-      "calcell",
-      day === today ? "today" : "",
-      state.view === "Month" && day.slice(0, 7) !== month ? "outside" : "",
-    ].join(" ");
-    return `<div class="${cls}"><b>${esc(label)}</b>${rs
-      .map(
-        (
-          r,
-        ) => `<div class="shiftchip ${r.payload.shift_type === "Night" ? "night" : ""} ${r.state === "draft" ? "draftchip" : ""}">${esc(r.title)}
-      ${r.state === "draft" ? " (draft)" : ""}<br>${esc(r.kind === "duty" ? name(r.payload.email) : r.payload.assignments.map((x) => name(x.email)).join(", "))}<br>${button("View", "open", r.id)}</div>`,
-      )
-      .join("")}</div>`;
-  }).join("");
-  const title = new Date(anchor + "T12:00:00Z").toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    month: "long",
-    year: "numeric",
-  });
-  return `<div class="card"><div class="row">${button("Previous", "calendar-prev")}
-    ${button("Today", "calendar-today")}${button("Next", "calendar-next")}<b>${esc(title)}</b>${["Day", "Week", "Month"].map((v) => button(v, "calendar-view", v, `class="${state.view === v ? "primary" : ""}"`)).join("")}</div>
-    <p class="sub">All times are Central (America/Chicago).</p><div class="${n === 1 ? "" : "calendar-grid"} section">${days}</div>
-    </div>`;
 }
 
 const schedule = () =>
@@ -370,6 +331,7 @@ const schedule = () =>
     manage()
       ? primary("Create shift", "new-record", "shift") +
           button("Schedule duty", "duty-new") +
+          button("Excel template", "download-template", "xlsx") +
           button("Import schedule CSV/XLSX", "schedule-import")
       : "",
   ) + calendar();
@@ -416,14 +378,6 @@ function jobBoard() {
   );
 }
 
-const forms = () =>
-  head("Forms", "Structured forms and saved drafts.") +
-  `<div class="grid three">${Object.entries(state.cat.forms)
-    .map(([k, v]) => card(v.title, primary("Open form", "form", k)))
-    .join("")}</div>` +
-  `<div class="section">${card("My forms", recordTable(by("form")))}</div>` +
-  safetyPanel();
-
 const requests = () =>
   head(
     "Requests",
@@ -466,20 +420,7 @@ const archive = () =>
     </div>${select("Type", "archivekind", KINDS, "", { optional: true })}</div><div id="archiverows">${recordTable(state.records)}</div>
     </div>`;
 
-const dataReports = () =>
-  head(
-    "Data & Reports",
-    "Permission-scoped datasets and integration readiness.",
-    manage() ? button("Integration health", "integration-health") : "",
-  ) +
-  card(
-    "Available datasets",
-    table(
-      ["Dataset", "API"],
-      KINDS.map((k) => [esc(k), esc("/api/records?kind=" + k)]),
-    ),
-  ) +
-  `<div class="section">${card("Integration configuration", "<p>Ignition 8.3, HiveMQ, Samsara, MaintainX, Snowflake and Business Central are not connected in this package. Core operations are independent of these integrations.</p>")}</div>`;
+const dataReports = () => reports(KINDS);
 
 function administration() {
   let h =
@@ -488,12 +429,15 @@ function administration() {
   if (state.tab === "Users & Roles") {
     const list = has("high_admin")
       ? table(
-          ["Name", "Email", "Roles", "Status"],
+          ["Name", "Email", "Roles", "Status", "Access"],
           state.adminUsers.map((u) => [
             esc(u.name),
             esc(u.email),
-            esc(u.roles.join(", ")),
-            badge(u.enabled ? "Enabled" : "Disabled", u.enabled ? "published" : "closed"),
+            esc(u.roles.map(label).join(", ")),
+            u.linked === false
+              ? badge("Pending sign-in", "draft")
+              : badge(u.enabled ? "Enabled" : "Disabled", u.enabled ? "published" : "closed"),
+            button("Edit roles", "new-user", u.email),
           ]),
         )
       : table(
@@ -512,8 +456,12 @@ function administration() {
       primary("Add location", "new-location") +
         button("MaintainX discovery", "mx-discovery") +
         table(
-          ["Location", "ID", "External mappings"],
-          state.cat.locations.map((l) => [esc(l.name), esc(l.id), esc(JSON.stringify(l.external_ids))]),
+          ["Site", "Schedule key", "MaintainX"],
+          state.cat.locations.map((l) => [
+            esc(l.name),
+            esc(l.external_ids.station_key || l.name),
+            esc(l.external_ids.MaintainX || "Unmapped"),
+          ]),
         ),
     );
   } else {
@@ -528,13 +476,6 @@ function administration() {
   }
   return h;
 }
-
-const startCenter = () =>
-  head("Start Center", "How to use SLIOps.") +
-  card(
-    "Quick guide",
-    "<p>My Work shows assignments, drafts and notices. Use Forms for requests, Control Room for operations, and Records & Archive for versioned records. Documents must be opened before signing. Handover drafts save automatically. All times are Central. Contact your administrator if access or location mappings are missing.</p>",
-  );
 
 const PAGES = {
   Home: home,
@@ -559,6 +500,7 @@ export function render() {
 }
 
 function attachPageControls() {
+  bindCatalog();
   const filterArchive = () => {
     const text = ($("#archivefilter")?.value || "").toLowerCase(),
       kind = $("#archivekind")?.value;
@@ -610,6 +552,31 @@ export async function loadAudit(next) {
 // ------------------------------------------------------------------ record views
 const EDITABLE = ["shift", "shift_log", "note", "working", "task", "sop", "calendar", "form", "handover"];
 
+function recordDetails(r) {
+  const { submitted_by, ...p } = r.payload;
+  const fields = Object.fromEntries(
+    Object.entries(p)
+      .filter(
+        ([k]) =>
+          !["prepared_by", "asset_id", "asset_snapshot_id", "asset_source", "prefill_sources", "form_type"].includes(k),
+      )
+      .map(([k, v]) => [
+        label(k),
+        k === "location" && v
+          ? locName(v)
+          : ["start", "end", "due"].includes(k) && v
+            ? fmt(v)
+            : k === "assignees" && Array.isArray(v)
+              ? v.map(name)
+              : v,
+      ]),
+  );
+  return (
+    (submitted_by ? `<p>Submitted by ${esc(submitted_by.name)} · ${esc(fmt(submitted_by.at))}</p>` : "") +
+    detail(r.kind === "form" ? p.fields : fields) +
+    (p.prefill_sources ? `<details><summary>Sources</summary>${detail(p.prefill_sources)}</details>` : "")
+  );
+}
 export async function openRecord(r) {
   if (!r) return;
   if (r.kind === "vendor") return vendorView(r);
@@ -700,7 +667,7 @@ export async function openRecord(r) {
         : "";
   modal(
     r.title,
-    `<p>${stateBadge(r)} ${esc(r.kind.replaceAll("_", " "))} · Revision ${r.revision} · ${esc(name(r.owner))} · ${esc(fmt(r.updated))}</p>${detail(r.payload)}<div class="btnrow">${
+    `<p>${stateBadge(r)} ${esc(r.kind.replaceAll("_", " "))} · Revision ${r.revision} · Prepared by ${esc(r.payload.prepared_by?.name || name(r.owner))} · ${esc(fmt(r.updated))}</p>${recordDetails(r)}<div class="btnrow">${
       edit ? button(r.state === "draft" ? "Continue draft" : "Edit", "edit", r.id) : ""
     }${canProgress ? button("Update progress", "task-progress", r.id) : ""}${
       canAckSop ? button("Acknowledge SOP", "sop-ack", r.id) : ""
@@ -801,7 +768,7 @@ export async function documentView(r) {
   const p = r.payload;
   modal(
     r.title,
-    `<p>${stateBadge(r)} Revision ${r.revision}. The original PDF and every executed revision are retained.</p>${primary("Open current PDF", "pdf-open", r.id)}${p.fields
+    `<p>Prepared by ${esc(p.prepared_by?.name || name(r.owner))} · ${esc(fmt(r.created))}</p><p>${stateBadge(r)} Revision ${r.revision}. The original PDF and every executed revision are retained.</p>${primary("Open current PDF", "pdf-open", r.id)}${p.fields
       .map((f, i) =>
         card(
           "Signature " + (i + 1),

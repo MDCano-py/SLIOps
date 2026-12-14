@@ -1,7 +1,7 @@
 """Vendor onboarding: structured section contributors, reviewer approval, AP approval, ERP hand-off.
 
-Confirmed workflow (WF-001): sections 1 & 5 together (requester), 2, 3, 4 by assigned
-contributors; Rebekah / an authorized reviewer, then AP. Enforced here:
+Confirmed workflow (WF-001): sections 1 & 5 together (selectable contributor), 2, 3, 4 by assigned
+contributors; an authorized reviewer, then AP. Enforced here:
 
 * four distinct contributors (``policy.vendor_distinct_contributors``) and a distinct reviewer
   and AP approver, neither of whom contributes sections (separation of duties);
@@ -51,7 +51,7 @@ def register(api, ctx):
             owners = b.get("owners")
             need(isinstance(owners, list) and len(owners) == len(VENDOR_SECTIONS), "Four section owners required")
             ctx.users_valid(q, owners, label="Section owner")
-            need(owners[0] == u["email"], "Requester owns sections 1 & 5")
+            # The case creator stays on the audit trail independently of section assignments.
             need(
                 len(set(owners)) >= policy.vendor_distinct_contributors,
                 f"Assign sections to {policy.vendor_distinct_contributors} distinct contributors",
@@ -61,7 +61,7 @@ def register(api, ctx):
             ctx.users_valid(q, [ap], label="AP approver", role_any={"ap"})
             need(reviewer != ap, "Reviewer and AP approver must be different people")
             need(
-                reviewer not in owners and ap not in owners,
+                reviewer not in owners and ap not in owners and u["email"] not in (reviewer, ap),
                 "Approvers cannot also contribute sections or request the vendor (separation of duties)",
             )
             payload = {

@@ -33,6 +33,7 @@ BACKEND_EXCLUDE_PREFIXES = (
     "deploy/artifacts/",
     "deploy/.local-dry-run/",
     "deploy/deploy-targets.json",
+    "deploy/dev.ps1",
 )
 
 
@@ -189,9 +190,11 @@ def build_backend_package(
         for rel in list(files):
             lower = rel.lower().replace("\\", "/")
             name = Path(rel).name.lower()
-            if name == ".env" or lower.endswith(("/.env", ".pem", ".key", ".dump")):
+            if (name.startswith(".env") and name != ".env.example") or lower.endswith(
+                (".pem", ".key", ".dump", ".db", ".sqlite", ".sqlite3", ".p12", ".pfx")
+            ):
                 raise ValueError(f"backend package contains forbidden file: {rel}")
-            if lower.endswith(".sql") and "/deploy/" not in f"/{lower}":
+            if lower.endswith(".sql") and lower != "deploy/runtime-grants.sql":
                 raise ValueError(f"backend package contains forbidden file: {rel}")
 
         manifest = {

@@ -18,6 +18,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "lib\DeployCommon.ps1")
 
 $repo = Get-RepoRoot
+if ($Target -ne "staging" -and -not $LocalDryRun) { throw "Production rollback requires separate accepted deployment infrastructure." }
 $commit = Get-GitCommit -RepoRoot $repo
 if ($Target -eq "production") {
     Assert-Target -Target $Target -ApproveProduction:$ApproveProduction -ApprovedRevision $ApprovedRevision -Commit $commit

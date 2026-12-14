@@ -9,6 +9,7 @@ import {
   toCentralInput,
   fromCentralInput,
   manage,
+  ops,
   fmt,
   get,
   post,
@@ -31,6 +32,8 @@ import {
   mutate,
   Autosaver,
 } from "./components.js";
+import { launchShift, label } from "./workspace.js";
+import { stash, snapshot, restore, forget } from "./recovery.js";
 import { render, openRecord } from "./views.js";
 
 const FINAL = { shift: "published", note: "published", sop: "published" };
@@ -49,23 +52,45 @@ export function rowFields(kind, p = {}) {
     .join("")}${button("Remove row", "remove-row")}</div>`;
 }
 
+function requestControl(title, i, value = "") {
+  const id = "f" + i;
+  if (title === "Priority") return select(title, id, ["Normal", "High", "Critical"], value || "Normal");
+  if (title === "Asset" && ops() && !state.notices.length) {
+    return (
+      field("Asset", id, value, "text", true).replace("<input ", '<input list="order-assets" ') +
+      '<datalist id="order-assets"></datalist>'
+    );
+  }
+  if (title === "Location") {
+    const sites = state.cat.locations.map((l) => l.name);
+    if (sites.length) return select(title, id, value && !sites.includes(value) ? [value, ...sites] : sites, value);
+  }
+  if (["Description", "Business reason", "Instructions"].includes(title)) return area(title, id, value, true);
+  if (title === "Quantity") return field(title, id, value, "number", true).replace('step="any"', 'min="1" step="1"');
+  return field(title, id, value, /date|Needed by|Required by/i.test(title) ? "date" : "text", true);
+}
 export function entryForm(k, r = null, amendment = false) {
   const p = r?.payload || {};
   let b = "";
   if (k === "shift_log") {
     b =
-      select("Location (all active sites)", "location", locations(), p.location) +
-      `<div><label for="asset_id">Equipment (MaintainX)</label><select id="asset_id" name="asset_id" data-selected="${esc(p.asset_id || "")}">
-        <option value="">Location-wide observation</option></select><p class="hint" id="assetstatus">
-          </p>
-        </div>` +
-      select("Category", "category", state.cat.categories, p.category || "Operations") +
-      select("Priority", "priority", ["Normal", "High", "Critical"], p.priority || "Normal") +
-      field("Event start (Central)", "start", toCentralInput(p.start || new Date()), "datetime-local", true) +
-      field("Event end (blank = ongoing)", "end", p.end ? toCentralInput(p.end) : "", "datetime-local") +
+      select("Site", "location", locations(), p.location) +
+      `<div><label for="asset_id">Equipment <span class="sub">· optional</span></label><select id="asset_id" name="asset_id" data-selected="${esc(p.asset_id || "")}"><option value="">Entire site</option></select>
+        <p class="hint" id="assetstatus" aria-live="polite"></p></div>` +
       field("Summary", "summary", p.summary, "text", true) +
-      area("Detailed observation", "details", p.details, true) +
-      select("Assignees", "assignees", people("operator"), p.assignees || [], { multiple: true });
+      select("Category", "category", state.cat.categories, p.category || "Operations") +
+      area("Observation", "details", p.details, true) +
+      field("Started · Central", "start", toCentralInput(p.start || new Date()), "datetime-local", true) +
+      field("Ended · leave blank if ongoing", "end", p.end ? toCentralInput(p.end) : "", "datetime-local") +
+      select("Priority", "priority", ["Normal", "High", "Critical"], p.priority || "Normal") +
+      `<details class="assign-box" ${p.assignees?.length ? "open" : ""}><summary>Assign follow-up</summary>${
+        people("operator")
+          .map(
+            (person) =>
+              `<label><input class="checkbox" type="checkbox" name="assignees" value="${esc(person.value)}" ${p.assignees?.includes(person.value) ? "checked" : ""}> ${esc(person.label)}</label>`,
+          )
+          .join("") || "No enrolled operators"
+      }</details>`;
   } else if (k === "shift") {
     const slots = state.cat.policy.shift_operators;
     b =
@@ -91,7 +116,7 @@ export function entryForm(k, r = null, amendment = false) {
     const f = state.cat.forms[p.form_type];
     b =
       `<input type="hidden" name="form_type" value="${esc(p.form_type)}">` +
-      f.fields.map((x, i) => area(x, "f" + i, p.fields?.[x] || "")).join("");
+      f.fields.map((x, i) => requestControl(x, i, p.fields?.[x])).join("");
   } else {
     b =
       field("Title", "title", r?.title, "text", true) +
@@ -100,12 +125,18 @@ export function entryForm(k, r = null, amendment = false) {
       (k === "note" ? noticeAudience(p) : "") +
       select("Assignees", "assignees", people("operator"), p.assignees || [], { multiple: true }) +
       (k === "task" || k === "calendar"
-        ? field("Due / event time (Central)", "due", p.due ? toCentralInput(p.due) : "", "datetime-local")
+        ? field(
+            k === "calendar" ? "Event time · Central" : "Due · Central",
+            "due",
+            p.due ? toCentralInput(p.due) : k === "calendar" && state.day ? state.day + "T09:00" : "",
+            "datetime-local",
+            k === "calendar",
+          )
         : "");
   }
   const fin = final(k);
-  const draftable = !amendment && k !== "shift_log" && (!r?.id || r.state === "draft");
-  return `<form class="entry fieldgrid" data-kind="${esc(k)}" data-id="${esc(r?.id || "")}" data-revision="${r?.revision || ""}" data-key="${newKey()}" ${amendment ? 'data-amend="1"' : ""}>${b}
+  const draftable = !amendment && (!r?.id || r.state === "draft");
+  return `<form class="entry fieldgrid" data-kind="${esc(k)}" data-id="${esc(r?.id || "")}" data-revision="${r?.revision || ""}" data-key="${newKey()}" ${amendment ? 'data-amend="1"' : ""}><div class="wide byline">${r?.id ? "Editing as" : "Prepared by"} <b>${esc(state.me.name)}</b> · ${esc(state.me.email)}</div>${b}
     ${amendment ? area("Reason for amendment (original revision is preserved)", "amend_reason", "", true) : ""}
     <div class="wide btnrow">${draftable ? '<button type="submit" value="draft" formnovalidate>Save draft</button>' : ""}<button type="submit" value="${fin}" class="primary">${
       amendment ? "Submit amendment" : fin === "published" ? "Publish" : "Submit"
@@ -169,7 +200,7 @@ export function collect(f) {
       end: fromCentralInput(a.end),
       assignees: fd.getAll("assignees"),
     };
-    title = a.summary;
+    title = a.summary?.trim() || "Shift event";
   } else if (k === "shift") {
     const slots = [...f.querySelectorAll("[name^=operator]")].map((x) => x.name.slice(8));
     p = {
@@ -208,44 +239,146 @@ export function collect(f) {
 
 /** Create or revise the record behind a form; keeps the form's id/revision in step. */
 async function persist(f, recordState) {
+  if (f.loadingAsset) await f.loadingAsset;
   const id = f.dataset.id;
   const body = { ...collect(f), state: recordState, ...(id ? { revision: Number(f.dataset.revision) } : {}) };
+  if (f.assetMissing) throw new Error("Review the previous equipment selection before saving.");
   const r = id ? await put("/records/" + id, body) : await post("/records", body, { key: f.dataset.key });
   f.dataset.id = r.id;
   f.dataset.revision = r.revision;
+  if (f.autosaver?.dirty) f.buffer();
+  else forget(f.dataset.key);
   return upsert(r);
 }
 
 const recState = (id) => state.records.find((r) => r.id === id)?.state;
+
+// Incomplete staffing and partial fields stay in the tab until they meet the draft contract.
+function readyForDraft(f) {
+  const k = f.dataset.kind;
+  if (k === "form") return true;
+  const fields = new FormData(f);
+  if (k === "shift_log") return !!fields.get("start");
+  if (!fields.get("title")?.trim()) return false;
+  if (k === "handover") return true;
+  if (k === "shift") {
+    const operators = [],
+      sites = [];
+    for (let i = 0; i < state.cat.policy.shift_operators; i++) {
+      const operator = fields.get("operator" + i),
+        assigned = fields.getAll("locations" + i);
+      if (!!operator !== !!assigned.length) return false;
+      if (operator) {
+        operators.push(operator);
+        sites.push(...assigned);
+      }
+    }
+    return (
+      fields.get("start") &&
+      fields.get("start") < fields.get("end") &&
+      operators.length > 0 &&
+      new Set(operators).size === operators.length &&
+      new Set(sites).size === sites.length
+    );
+  }
+  if (!fields.get("body")?.trim()) return false;
+  if (
+    k === "task" ||
+    (k === "note" && fields.get("type") === "Mandatory notice" && fields.get("audience_mode") === "selected")
+  )
+    return fields.has("assignees");
+  return true;
+}
 
 export function attachForms() {
   for (const f of document.querySelectorAll("form.entry:not([data-bound])")) {
     f.dataset.bound = "1";
     f.addEventListener("submit", submitEntry);
     bindNoticeAudience(f);
-    if (f.dataset.kind === "shift_log") {
+    const k = f.dataset.kind;
+    if (k === "form" && f.querySelector("#order-assets")) {
+      const site = f.querySelector("#f0"),
+        asset = f.querySelector("#f1"),
+        options = f.querySelector("#order-assets");
+      const refreshList = async () => {
+        options.replaceChildren();
+        const selected = site.value,
+          matches = state.cat.locations.filter((l) => l.name === selected);
+        if (matches.length !== 1) return;
+        try {
+          const x = await get("/operations/assets/" + encodeURIComponent(matches[0].id));
+          if (site.value === selected) options.innerHTML = opt(x.assets.map((a) => a.path || a.name));
+        } catch {
+          asset.placeholder = "Enter equipment name";
+        }
+      };
+      if (site?.tagName === "SELECT") {
+        site.addEventListener("change", () => {
+          asset.value = "";
+          refreshList();
+        });
+        refreshList();
+      }
+    }
+    if (k === "shift_log") {
       const location = f.querySelector("#location");
-      location.addEventListener("change", () => loadAssets(f));
-      loadAssets(f, f.querySelector("#asset_id").dataset.selected);
+      location.addEventListener("change", () => {
+        f.loadingAsset = loadAssets(f);
+        f.buffer();
+      });
+      f.querySelector("#asset_id").addEventListener("change", () => {
+        f.assetMissing = false;
+      });
+      f.loadingAsset = loadAssets(f, f.querySelector("#asset_id").dataset.selected);
     }
-    if (
-      ["handover", "form"].includes(f.dataset.kind) &&
-      !f.dataset.amend &&
-      (!f.dataset.id || recState(f.dataset.id) === "draft")
-    ) {
-      // Handover and request-form drafts autosave continuously until submitted.
-      const saver = new Autosaver(() => persist(f, "draft"), f.querySelector(".autosave"));
-      f.autosaver = saver;
-      f.addEventListener("input", () => saver.touch());
-      f.addEventListener(
-        "click",
-        (e) => e.target.closest("[data-act=remove-row],[data-act=add-wo],[data-act=add-unit]") && saver.touch(),
+    const draftable = !f.dataset.amend && (!f.dataset.id || recState(f.dataset.id) === "draft");
+    if (draftable) {
+      const saver = new Autosaver(
+        () => {
+          f.tabOnly = !readyForDraft(f);
+          if (!f.tabOnly) return persist(f, "draft");
+          if (f.unprotected) throw new Error("Complete the draft before leaving. Tab recovery is unavailable.");
+          return false;
+        },
+        f.querySelector(".autosave"),
+        750,
       );
-      onClose(() => (f.isConnected ? saver.flush() : undefined));
+      f.autosaver = saver;
+      if (f.closest("dialog")) onClose(() => (f.isConnected ? saver.flush() : undefined));
     }
+    f.buffer = () =>
+      stash(
+        f,
+        k,
+        f.querySelector("[name=title]")?.value || state.cat.forms[f.elements.form_type?.value]?.title || label(k),
+        snapshot(f),
+        {
+          form_type: f.elements.form_type?.value,
+          shift_id: f.elements.shift_id?.value,
+          amend: !!f.dataset.amend,
+          wo: rows(f, "wo").length,
+          unit: rows(f, "unit").length,
+          sources: f.prefillSources,
+        },
+      );
+    const changed = () => {
+      f.buffer();
+      f.autosaver?.touch();
+    };
+    f.addEventListener("input", changed);
+    f.addEventListener("change", changed);
+    f.addEventListener("click", (e) => {
+      if (e.target.closest("[data-act=add-wo],[data-act=add-unit],[data-act=remove-row]")) queueMicrotask(changed);
+    });
+    if (f.dataset.restored) changed();
   }
-  $("#filter")?.addEventListener("submit", (e) => {
+  $("#filter")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    try {
+      await flushLog();
+    } catch (err) {
+      return toast(err.message);
+    }
     state.filters = Object.fromEntries(new FormData(e.target));
     render();
   });
@@ -257,7 +390,7 @@ export function attachForms() {
     await mutate(async () => {
       const suggested = r ? null : await get("/operations/handovers/prefill/" + encodeURIComponent(shift_id));
       modal("Handover", entryForm("handover", r || { payload: suggested, title: "Shift handover" }));
-      const f = $("form.entry");
+      const f = $("#modal form.entry");
       if (suggested) {
         f.prefillSources = suggested.prefill_sources;
         f.insertAdjacentHTML(
@@ -275,26 +408,35 @@ async function loadAssets(f, selected = "") {
   const location = f.querySelector("#location").value;
   const picker = f.querySelector("#asset_id");
   const status = f.querySelector("#assetstatus");
-  picker.innerHTML = '<option value="">Location-wide observation</option>';
+  f.assetMissing = false;
+  picker.innerHTML = '<option value="">Entire site</option>';
+  if (selected) picker.innerHTML += opt([{ value: selected, label: "Loading equipment…" }], selected);
   status.textContent = "";
   if (!location) return;
   try {
     const r = await get("/operations/assets/" + encodeURIComponent(location));
     if (f.querySelector("#location").value !== location) return; // User moved on.
-    picker.innerHTML += opt(
-      r.assets.map((x) => ({ value: x.id, label: x.name })),
-      selected,
-    );
+    picker.innerHTML =
+      '<option value="">Entire site</option>' +
+      opt(
+        r.assets.map((x) => ({ value: x.id, label: x.path || x.name })),
+        selected,
+      );
     status.textContent = r.snapshot
       ? "MaintainX snapshot: " + fmt(r.snapshot)
       : "MaintainX not synchronized. Location-wide reporting remains available.";
     if (selected && !r.assets.some((x) => x.id === selected)) {
+      f.assetMissing = true;
       picker.innerHTML += opt([{ value: selected, label: "Previously linked asset · " + selected }], selected);
       status.textContent += " · Previous mapping requires review.";
     }
   } catch {
-    if (f.querySelector("#location").value === location)
-      status.textContent = "Asset discovery unavailable. Location-wide reporting remains available.";
+    if (f.querySelector("#location").value === location) {
+      f.assetMissing = Boolean(selected);
+      status.textContent = selected
+        ? "Cannot verify previous equipment. Reload or select Entire site."
+        : "Equipment unavailable. Site-wide reporting is still available.";
+    }
   }
 }
 
@@ -311,32 +453,74 @@ async function submitEntry(e) {
         payload: collect(f).payload,
         reason: new FormData(f).get("amend_reason"),
       });
-    } else await persist(f, recordState);
+    } else {
+      if (f.dataset.kind === "shift") {
+        const fields = new FormData(f);
+        for (let i = 0; i < state.cat.policy.shift_operators; i++) {
+          if (!fields.get("operator" + i) && fields.has("locations" + i))
+            throw new Error("Choose an operator for each selected site.");
+        }
+      }
+      if (recordState !== "draft" || !f.autosaver || !f.dataset.id || f.tabOnly) await persist(f, recordState);
+    }
+    if (f.dataset.kind === "shift_log") state.logDraft = null;
+    forget(f.dataset.key);
     await close();
     await refresh();
     render();
-    toast(recordState === "draft" ? "Draft saved" : "Saved and historized");
+    toast(recordState === "draft" ? "Draft saved" : recordState === "published" ? "Published" : "Record saved");
   });
 }
 
+export async function flushLog() {
+  const f = $("#content form.entry[data-kind=shift_log]");
+  if (f?.autosaver) await f.autosaver.flush();
+}
+export function restoreEntry(d) {
+  const record = state.records.find((x) => x.id === d.id);
+  const p = record?.payload || { form_type: d.meta.form_type, shift_id: d.meta.shift_id };
+  modal("Resume · " + d.title, entryForm(d.kind, record || { payload: p }, d.meta.amend));
+  const f = $("#modal form.entry");
+  for (const k of ["wo", "unit"]) {
+    const host = f.querySelector("#" + k + "Rows");
+    if (host) host.innerHTML = Array.from({ length: d.meta[k] || 0 }, () => rowFields(k)).join("");
+  }
+  f.prefillSources = d.meta.sources;
+  restore(f, d);
+  f.dataset.restored = "1";
+  attachForms();
+}
+
 export function handoverLauncher() {
-  const s = by("shift").filter(
-    (r) =>
-      ["published", "completed"].includes(r.state) &&
-      (manage() || r.payload.assignments.some((a) => a.email === state.me.email)),
-  );
+  const s = by("shift")
+    .filter(
+      (r) =>
+        ["published", "completed"].includes(r.state) &&
+        (manage() || r.payload.assignments.some((a) => a.email === state.me.email)),
+    )
+    .sort((a, b) => {
+      const t = Date.now();
+      const rank = (r) => (Date.parse(r.payload.start) <= t && Date.parse(r.payload.end) > t ? 0 : 1);
+      return rank(a) - rank(b) || Math.abs(Date.parse(a.payload.start) - t) - Math.abs(Date.parse(b.payload.start) - t);
+    });
   return s.length
-    ? `<form id="handover-select">${select(
-        "Published shift",
-        "shift_id",
-        s.map((r) => ({ value: r.id, label: r.title + " · " + fmt(r.payload.start) })),
-      )}<div class="btnrow"><button class="primary">Open handover</button></div></form>`
-    : empty("Create and publish a shift before starting its handover.");
+    ? (manage()
+        ? `<div class="row">${button("Create shift", "new-record", "shift")}${button("View schedule", "go", "Schedule")}</div>`
+        : "") +
+        `<form id="handover-select">${select(
+          "Published shift",
+          "shift_id",
+          s.map((r) => ({ value: r.id, label: r.title + " · " + fmt(r.payload.start) })),
+        )}<div class="btnrow"><button class="primary">Open handover</button></div></form>`
+    : empty(
+        manage()
+          ? "Create a shift here, assign the crew and publish it to open a handover."
+          : "No published shift is assigned to you. Check your schedule or contact your supervisor.",
+      ) + launchShift();
 }
 
 /** Generic small dialog form used by workflow actions. ``callback(fd, key)`` performs the write. */
-export function formModal(title, fields, callback, done = "Saved") {
-  const key = newKey();
+export function formModal(title, fields, callback, done = "Saved", key = newKey()) {
   modal(
     title,
     `<form id="generic" class="fieldgrid">${fields}<div class="wide"><button class="primary">Save</button></div></form>`,

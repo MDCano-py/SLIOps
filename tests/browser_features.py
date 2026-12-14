@@ -10,6 +10,7 @@ Run: python -m tests.browser_features   (set CHROMIUM_PATH if Playwright's brows
 
 import io
 import os
+import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -27,7 +28,16 @@ from app.main import create_app
 from app.pdfs import Objects
 
 ORIGIN = "https://sliops.test"
-C = {"mode": "header", "origin": ORIGIN, "secret": "s" * 40, "bridge_secret": "b" * 40, "domains": ["example.test"], "logout": ""}
+C = {
+    "mode": "header",
+    "origin": ORIGIN,
+    "secret": "s" * 40,
+    "bridge_secret": "b" * 40,
+    "domains": ["example.test"],
+    "logout": "",
+    "pdf_preview_command": shutil.which("pdftoppm")
+    or (sys.executable, str(Path(__file__).with_name("render_preview.py").resolve())),
+}
 USERS = [
     ("admin", "Test Administrator", ["employee", "admin", "high_admin"]),
     ("sup", "Test Supervisor", ["employee", "supervisor"]),

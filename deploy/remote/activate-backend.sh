@@ -8,8 +8,11 @@ RELEASE_ID="${2:?release_id}"
 ARTIFACT_URI="${3:?s3 uri or local zip}"
 EXPECTED_SHA="${4:?sha256}"
 APPROVED_REVISION="${5:-}"
-RUN_MIGRATE="${6:-1}"
+RUN_MIGRATE="${6:-0}"
+[[ "$RUN_MIGRATE" == 0 ]] || { echo "Run approved schema-owner migrations separately; runtime must never migrate"; exit 2; }
 
+[[ "$TARGET" == staging ]] || { echo "Only staging authorized by this patch"; exit 2; }
+[[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$ && "$EXPECTED_SHA" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Invalid release or checksum"; exit 2; }
 case "$TARGET" in
   staging) APP_ROOT="/opt/sliops-v2-staging"; UNIT="sliops-v2-staging"; NOTIFY="sliops-v2-notify"; ENV_FILE="/etc/sliops-v2-staging.env" ;;
   production) APP_ROOT="/opt/sliops-v2-production"; UNIT="sliops-v2-production"; NOTIFY="sliops-v2-notify-production"; ENV_FILE="/etc/sliops-v2-production.env" ;;
@@ -24,6 +27,8 @@ fi
 RELEASES="${APP_ROOT}/releases"
 WORK="${APP_ROOT}/.incoming"
 mkdir -p "$RELEASES" "$WORK"
+chmod 0755 "$RELEASES"
+chmod 0700 "$WORK"
 
 FINAL_ZIP="${WORK}/${RELEASE_ID}.zip"
 STAGE="${WORK}/${RELEASE_ID}.partial"
@@ -43,18 +48,8 @@ if [[ "$ACTUAL" != "$EXPECTED_SHA" ]]; then
   exit 3
 fi
 
-unzip -q "$FINAL_ZIP" -d "$STAGE"
+python3 "$(dirname "$0")/verify-artifact.py" backend "$RELEASE_ID" "$FINAL_ZIP" "$STAGE"
 PKG="${STAGE}/${RELEASE_ID}"
-if [[ ! -f "${PKG}/release.manifest.json" || ! -d "${PKG}/app" ]]; then
-  echo "backend package incomplete"
-  exit 4
-fi
-
-# Reject credentials / dumps inside the artifact.
-if find "$PKG" -type f \( -name '.env' -o -name '*.pem' -o -name '*.key' -o -name '*.dump' -o -name '*.sql' \) | grep -q .; then
-  echo "forbidden credential/dump file in backend package"
-  exit 5
-fi
 
 COMMIT="$(python3 -c "import json;print(json.load(open('${PKG}/release.manifest.json')).get('commit',''))")"
 if [[ "$TARGET" == "production" && "$COMMIT" != "$APPROVED_REVISION" ]]; then
@@ -63,8 +58,10 @@ if [[ "$TARGET" == "production" && "$COMMIT" != "$APPROVED_REVISION" ]]; then
 fi
 
 DEST="${RELEASES}/${RELEASE_ID}"
-rm -rf "$DEST"
+[[ ! -e "$DEST" ]] || { echo "Immutable release already exists"; exit 7; }
 mv "$PKG" "$DEST"
+chmod -R a+rX "$DEST"
+find "$DEST" -type d -exec chmod 0755 {} +
 rm -rf "$STAGE"
 
 # Build/refresh venv inside the release directory (immutable after activation).
@@ -72,13 +69,20 @@ python3 -m venv "${DEST}/.venv"
 "${DEST}/.venv/bin/pip" install --upgrade pip
 "${DEST}/.venv/bin/pip" install -r "${DEST}/requirements.txt"
 
-if [[ "$RUN_MIGRATE" == "1" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-  (cd "$DEST" && .venv/bin/python -m app.manage migrate)
-fi
+# Verify schema/permissions using runtime DSN before changing the live pointer.
+set -a
+source "$ENV_FILE"
+set +a
+(cd "$DEST" && .venv/bin/python -m app.manage verify)
+(cd "$DEST" && .venv/bin/python - <<'PYCODE'
+import os
+from app.core.db import DB
+from app.core.schema import MIGRATIONS
+with DB(os.environ['DATABASE_URL']).tx() as q:
+    assert q.one('SELECT current_database() AS name')['name'].startswith('sliops_v2_staging'), 'Wrong target database'
+    assert {r['version'] for r in q.all('SELECT version FROM schema_migrations')} == {v for v, _ in MIGRATIONS}, 'Schema-owner migration required before activation'
+PYCODE
+)
 
 PREV="$(readlink -f "${APP_ROOT}/current" || true)"
 TMP="${APP_ROOT}/.current-next-$$"
@@ -89,8 +93,16 @@ mv -Tf "$TMP" "${APP_ROOT}/current"
 printf 'SLIOPS_BACKEND_RELEASE=%s\nSLIOPS_BACKEND_COMMIT=%s\n' "$RELEASE_ID" "$COMMIT" > "${APP_ROOT}/release.env"
 # Merge into unit EnvironmentFile is operator-owned; systemd unit may EnvironmentFile= this path.
 
-systemctl restart "$UNIT"
-systemctl restart "$NOTIFY" 2>/dev/null || true
+rollback_failed_activation() {
+  if [[ -n "$PREV" && -d "$PREV" ]]; then
+    ln -sfn "$PREV" "$TMP"; mv -Tf "$TMP" "${APP_ROOT}/current"
+    systemctl restart "$UNIT" "$NOTIFY" || true
+  else
+    systemctl stop "$UNIT" "$NOTIFY" || true
+  fi
+}
+trap rollback_failed_activation ERR
+systemctl restart "$UNIT" "$NOTIFY"
 
 # Health probe (loopback only).
 for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -101,6 +113,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 curl --fail --silent --show-error "http://127.0.0.1:3012/health" >/tmp/sliops-health.json
 
+trap - ERR
 python3 - <<PY
 import json
 print(json.dumps({

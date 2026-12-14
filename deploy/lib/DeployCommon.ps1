@@ -13,7 +13,7 @@ function Get-GitCommit {
     Push-Location $RepoRoot
     try {
         $sha = (git rev-parse HEAD).Trim()
-        if (-not $sha) { throw "Unable to resolve git commit" }
+        if ($LASTEXITCODE -ne 0 -or -not $sha) { throw "Unable to resolve git commit" }
         return $sha
     }
     finally {
@@ -114,14 +114,17 @@ function Invoke-SsmRemoteScript {
         [Parameter(Mandatory)][string[]]$Parameters,
         [int]$TimeoutSeconds = 900
     )
+    # Quote every argument, including the empty staging approval parameter.
+    function Quote-Bash([string]$Value) {
+        $sq = [string][char]39
+        $dq = [string][char]34
+        return $sq + $Value.Replace($sq, ($sq + $dq + $sq + $dq + $sq)) + $sq
+    }
     $argList = @($RemoteScript) + $Parameters
-    $joined = ($argList | ForEach-Object {
-        if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
-    }) -join " "
+    $joined = ($argList | ForEach-Object { Quote-Bash ([string]$_) }) -join " "
+    $command = "bash " + $joined
     $paramPath = Join-Path ([IO.Path]::GetTempPath()) ("sliops-ssm-" + [guid]::NewGuid().ToString() + ".json")
-    @{ commands = @("set -euo pipefail", "chmod +x `"$RemoteScript`" 2>/dev/null || true", $joined) } |
-        ConvertTo-Json -Compress |
-        Set-Content -Path $paramPath -Encoding ASCII
+    @{ commands = @($command) } | ConvertTo-Json -Compress | Set-Content -Path $paramPath -Encoding ASCII
     try {
         $out = aws ssm send-command `
             --instance-ids $InstanceId `

@@ -8,9 +8,20 @@ from tests.harness import Base, vendor_fixture
 class Intelligence(Base):
     def log(self, location="loc1", user="op", title="Recurring pump observation"):
         occurred = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
-        return self.create("shift_log", {"location": location, "category": "Maintenance", "summary": title,
-                           "details": "Pump vibration observed", "start": occurred, "assignees": []},
-                           title=title, state="submitted", user=user)
+        return self.create(
+            "shift_log",
+            {
+                "location": location,
+                "category": "Maintenance",
+                "summary": title,
+                "details": "Pump vibration observed",
+                "start": occurred,
+                "assignees": [],
+            },
+            title=title,
+            state="submitted",
+            user=user,
+        )
 
     def test_search_and_site_are_authorized(self):
         a = self.log()
@@ -36,8 +47,15 @@ class Intelligence(Base):
 
     def test_decision_and_outcome_keep_source_and_revision(self):
         source = self.log()
-        body = {"source_id": source["id"], "revision": source["revision"], "title": "Inspect pump",
-                "observation": "Vibration", "decision": "Inspect", "reason": "Abnormal observation", "expected_outcome": "Confirm cause"}
+        body = {
+            "source_id": source["id"],
+            "revision": source["revision"],
+            "title": "Inspect pump",
+            "observation": "Vibration",
+            "decision": "Inspect",
+            "reason": "Abnormal observation",
+            "expected_outcome": "Confirm cause",
+        }
         r = self.req("POST", "/discovery/decisions", body, "op").json()
         self.assertEqual(r["payload"]["source_revision"], source["revision"])
         self.req("GET", "/records/" + r["id"], user="op2", code=404)
@@ -59,8 +77,16 @@ class Intelligence(Base):
 
     def test_discovery_does_not_bypass_mandatory_notice_gate(self):
         source = self.log()
-        self.create("note", {"type": "Mandatory notice", "body": "Read before shift",
-                    "audience_mode": "selected", "assignees": ["op@example.test"]}, user="sup")
+        self.create(
+            "note",
+            {
+                "type": "Mandatory notice",
+                "body": "Read before shift",
+                "audience_mode": "selected",
+                "assignees": ["op@example.test"],
+            },
+            user="sup",
+        )
         self.assertEqual(self.items("/discovery/search?query=pump", "op"), [])
         self.req("GET", "/discovery/sites/loc1", user="op", code=428)
         self.req("POST", "/discovery/decisions", {"source_id": source["id"], "revision": source["revision"]}, "op", code=428)

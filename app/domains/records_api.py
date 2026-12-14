@@ -265,4 +265,15 @@ def register(api, ctx):
             latest = q.one("SELECT MAX(updated) AS v FROM records")["v"] or ""
             acks = q.one("SELECT MAX(at) AS v FROM handover_ack")["v"] or ""
             unread = q.one("SELECT COUNT(*) AS n FROM notifications WHERE email=? AND read_at IS NULL", (u["email"],))["n"]
-            return {"version": latest + "|" + acks, "unread": unread, "notices": len(ctx.pending(q, u)), "server_time": now()}
+            changed = (
+                q.one(
+                    "SELECT MAX(at) AS v FROM audit WHERE action IN ('location.link','location.create','location.import','maintainx.snapshot','user.configure','safety_schema.publish','safety_schema.retire')"
+                )["v"]
+                or ""
+            )
+            return {
+                "version": latest + "|" + acks + "|" + changed,
+                "unread": unread,
+                "notices": len(ctx.pending(q, u)),
+                "server_time": now(),
+            }

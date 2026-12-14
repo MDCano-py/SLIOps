@@ -5,6 +5,7 @@ set -euo pipefail
 TARGET="${1:?target staging|production}"
 RELEASE_ID="${2:?release_id}"
 
+[[ "$TARGET" == staging && "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$ ]] || exit 2
 case "$TARGET" in
   staging|production) ;;
   *) echo "invalid target"; exit 2 ;;
@@ -20,11 +21,6 @@ fi
 TMP="${UI_ROOT}/.current-next-$$"
 ln -sfn "$DEST" "$TMP"
 mv -Tf "$TMP" "${UI_ROOT}/current"
-
-if command -v nginx >/dev/null 2>&1; then
-  nginx -t
-  systemctl reload nginx
-fi
 
 python3 - <<PY
 import json

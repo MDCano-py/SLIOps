@@ -13,7 +13,8 @@ from app.core.idempotency import claim
 from app.core.notifications import notify
 from app.core.records import page, save
 from app.core.validation import need, revision_of, text
-from app.maintainx import latest as mx_latest, mapped_assets
+from app.maintainx import latest as mx_latest
+from app.maintainx import mapped_assets
 
 DECISION_SOURCES = {"shift_log", "working", "task", "note", "handover"}
 
@@ -64,9 +65,18 @@ def register(api, ctx, kinds):
                     return None
                 if asset and p.get("asset_id") != asset:
                     return None
-                return {**summary(r), "occurred_at": p.get("start"), "asset_name": p.get("asset_name"), "category": p.get("category")}
+                return {
+                    **summary(r),
+                    "occurred_at": p.get("start"),
+                    "asset_name": p.get("asset_name"),
+                    "category": p.get("category"),
+                }
 
-            return {"site": loc, **assets, **page(q, kind="shift_log", cursor=cursor, limit=limit, visible=visible, max_scan=1000)}
+            return {
+                "site": loc,
+                **assets,
+                **page(q, kind="shift_log", cursor=cursor, limit=limit, visible=visible, max_scan=1000),
+            }
 
     @api.get("/api/discovery/health")
     def health(req: Request):
@@ -79,10 +89,18 @@ def register(api, ctx, kinds):
                 age = max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(run["captured_at"])).total_seconds()))
             return {
                 "as_of": now(),
-                "maintainx": {"status": "snapshot_available" if run else "no_snapshot", "captured_at": run["captured_at"] if run else None, "age_seconds": age, "live_connectivity_verified": False},
+                "maintainx": {
+                    "status": "snapshot_available" if run else "no_snapshot",
+                    "captured_at": run["captured_at"] if run else None,
+                    "age_seconds": age,
+                    "live_connectivity_verified": False,
+                },
                 "logistics": "disabled",
-                "ignition": "not_integrated", "hivemq": "not_integrated", "samsara": "not_integrated",
-                "snowflake": "not_integrated", "business_central": "not_integrated",
+                "ignition": "not_integrated",
+                "hivemq": "not_integrated",
+                "samsara": "not_integrated",
+                "snowflake": "not_integrated",
+                "business_central": "not_integrated",
                 "external_notification_channels": ctx.policy.notify_channels,
                 "outbox": q.all("SELECT status,COUNT(*) AS count FROM outbox GROUP BY status ORDER BY status"),
             }
@@ -98,8 +116,9 @@ def register(api, ctx, kinds):
             c = claim(q, req, u["email"], "feedback.create", b)
             if c.replay:
                 return c.replay
-            r = save(q, u["email"], "feedback", title,
-                     {"schema_version": 1, "category": category, "detail": detail}, [], "submitted")
+            r = save(
+                q, u["email"], "feedback", title, {"schema_version": 1, "category": category, "detail": detail}, [], "submitted"
+            )
             for row in q.all("SELECT email,roles FROM users WHERE enabled=1"):
                 if "high_admin" in json.loads(row["roles"]) and row["email"] != u["email"]:
                     notify(q, row["email"], r["id"], "New SLIOps feedback", dedupe=f"feedback:{r['id']}")
@@ -115,12 +134,17 @@ def register(api, ctx, kinds):
             c = claim(q, req, u["email"], "decision.create", b)
             if c.replay:
                 return c.replay
-            p = {"schema_version": 1, "source_id": source["id"], "source_revision": source["revision"],
-                 "observation": text(b.get("observation"), "Observation", 4000),
-                 "decision": text(b.get("decision"), "Decision", 4000),
-                 "reason": text(b.get("reason"), "Reason", 4000),
-                 "expected_outcome": text(b.get("expected_outcome"), "Expected outcome", 4000),
-                 "decided_at": now(), "outcome": None}
+            p = {
+                "schema_version": 1,
+                "source_id": source["id"],
+                "source_revision": source["revision"],
+                "observation": text(b.get("observation"), "Observation", 4000),
+                "decision": text(b.get("decision"), "Decision", 4000),
+                "reason": text(b.get("reason"), "Reason", 4000),
+                "expected_outcome": text(b.get("expected_outcome"), "Expected outcome", 4000),
+                "decided_at": now(),
+                "outcome": None,
+            }
             return c.done(save(q, u["email"], "decision_evidence", text(b.get("title"), "Title", 200), p, [], "submitted"))
 
     @api.post("/api/discovery/decisions/{rid}/outcome")
@@ -131,6 +155,13 @@ def register(api, ctx, kinds):
             r = ctx.get(q, rid, u, revision_of(b), lock=True)
             need(r["kind"] == "decision_evidence" and r["state"] == "submitted", "Open decision required")
             need(r["owner"] == u["email"] or can_manage(u), "Only decision owner or supervisor may record outcome")
-            p = {**r["payload"], "outcome": {"observed": text(b.get("observed"), "Observed outcome", 4000),
-                 "evidence": text(b.get("evidence"), "Evidence / measurement reference", 4000), "by": u["email"], "at": now()}}
+            p = {
+                **r["payload"],
+                "outcome": {
+                    "observed": text(b.get("observed"), "Observed outcome", 4000),
+                    "evidence": text(b.get("evidence"), "Evidence / measurement reference", 4000),
+                    "by": u["email"],
+                    "at": now(),
+                },
+            }
             return save(q, u["email"], r["kind"], r["title"], p, [], "closed", r)

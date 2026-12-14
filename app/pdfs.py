@@ -111,38 +111,67 @@ class Objects:
 def validate_pdf(raw, fields):
     if len(raw) > 10_000_000 or not raw.startswith(b"%PDF-"):
         fail(422, "PDF required; maximum 10 MB")
+    from fastapi import HTTPException
+    from pypdf.generic import ArrayObject, FloatObject, IndirectObject, NullObject, NumberObject
+
     try:
         r = PdfReader(io.BytesIO(raw), strict=True)
-        if r.is_encrypted or not 1 <= len(r.pages) <= 150:
-            raise ValueError()
-        root = r.trailer["/Root"]
-        if any(k in root for k in ("/OpenAction", "/AA", "/AcroForm", "/Names")):
-            raise ValueError("Active content or existing form")
-        for p in r.pages:
+        if r.is_encrypted:
+            fail(422, "Remove the password from the PDF before uploading.")
+        if not 1 <= len(r.pages) <= 150:
+            fail(422, "Choose a PDF with 1 to 150 pages.")
+        root = r.root_object
+        # Some exporters set a page destination, not an action dictionary.
+        # Accept only a local page reference and a strictly shaped numeric view.
+        if "/OpenAction" in root:
+            dest = root["/OpenAction"]
+            lengths = {"/XYZ": 5, "/Fit": 2, "/FitH": 3, "/FitV": 3, "/FitR": 6, "/FitB": 2, "/FitBH": 3, "/FitBV": 3}
+            if not (
+                isinstance(dest, ArrayObject)
+                and len(dest) >= 2
+                and isinstance(dest[0], IndirectObject)
+                and any(pg.indirect_reference == dest[0] for pg in r.pages)
+                and isinstance(dest[1], str)
+                and lengths.get(dest[1]) == len(dest)
+                and all(
+                    isinstance(v, NullObject) or (isinstance(v, (NumberObject, FloatObject)) and math.isfinite(float(v)))
+                    for v in dest[2:]
+                )
+            ):
+                fail(422, "This PDF has an unsupported opening action. Export a static PDF and try again.")
+        if any(k in root for k in ("/AA", "/AcroForm", "/Names")):
+            fail(422, "This PDF contains interactive content, named resources or form fields. Export a static copy first.")
+        for i, p in enumerate(r.pages, 1):
+            if "/AA" in p or "/Annots" in p:
+                fail(422, f"Page {i} has links, annotations or interactive content. Print to PDF and upload the static copy.")
             if (
-                "/AA" in p
-                or "/Annots" in p
-                or p.rotation
+                p.rotation
                 or float(p.mediabox.left) != 0
                 or float(p.mediabox.bottom) != 0
                 or p.cropbox != p.mediabox
+                or p.get("/UserUnit", 1) != 1
+                or not (0 < float(p.mediabox.width) <= 14400 and 0 < float(p.mediabox.height) <= 14400)
             ):
-                raise ValueError("Unsupported page geometry or annotations")
+                fail(422, f"Page {i} uses unsupported rotation, crop or dimensions. Re-export with standard page settings.")
         out = []
-        for s in fields:
+        for i, s in enumerate(fields, 1):
             page = s["page"]
-            x, y, w, h = (float(s[k]) for k in ("x", "y", "w", "h"))
-            if type(page) is not int or not 1 <= page <= len(r.pages) or not all(math.isfinite(v) for v in (x, y, w, h)):
-                raise ValueError()
+            if type(page) is not int or not 1 <= page <= len(r.pages):
+                fail(422, f"Signature {i} needs a page from 1 to {len(r.pages)}.")
+            try:
+                x, y, w, h = (float(s[k]) for k in ("x", "y", "w", "h"))
+                if not all(math.isfinite(v) for v in (x, y, w, h)):
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError, OverflowError):
+                fail(422, f"Choose a position and size for signature {i}.")
             pg = r.pages[page - 1]
-            pw, ph = float(pg.mediabox.width), float(pg.mediabox.height)
-            if x < 0 or y < 0 or w < 150 or h < 55 or x + w > pw or y + h > ph:
-                raise ValueError("Field outside page or too small")
-            if any(
-                a["page"] == page and x < a["x"] + a["w"] and a["x"] < x + w and y < a["y"] + a["h"] and a["y"] < y + h
-                for a in out
-            ):
-                raise ValueError("Overlapping fields")
+            if w < 150 or h < 55:
+                fail(422, f"Enlarge signature {i} to at least 150 × 55 points.")
+            if x < 0 or y < 0 or x + w > float(pg.mediabox.width) or y + h > float(pg.mediabox.height):
+                fail(422, f"Move signature {i} inside page {page}.")
+            for j, a in enumerate(out, 1):
+                if a["page"] == page and x < a["x"] + a["w"] and a["x"] < x + w and y < a["y"] + a["h"] and a["y"] < y + h:
+                    fail(422, f"Signatures {j} and {i} overlap on page {page}. Move one of the boxes.")
             item = {"email": s["email"], "page": page, "x": x, "y": y, "w": w, "h": h, "signed_at": None}
             if s.get("party") == "external":
                 item["party"] = "external"
@@ -151,11 +180,10 @@ def validate_pdf(raw, fields):
                 item["order"] = s["order"]
             out.append(item)
         return out
+    except HTTPException:
+        raise
     except Exception:
-        fail(
-            422,
-            "Unsupported PDF or invalid/overlapping signature fields. Use a flattened PDF, page coordinates in points from bottom-left; minimum field 150 × 55.",
-        )
+        fail(422, "The PDF could not be read. Open the original and export a new static PDF.")
 
 
 def signature_image(data):
@@ -229,8 +257,21 @@ def preview_page(raw, page, scanner, *, command="/usr/bin/pdftoppm"):
         source, target = Path(tmp) / "input.pdf", Path(tmp) / "page"
         source.write_bytes(raw)
         try:
+            renderer = command if isinstance(command, tuple) else (command,)
             subprocess.run(
-                [command, "-f", str(page), "-l", str(page), "-scale-to", "1200", "-singlefile", "-png", str(source), str(target)],
+                [
+                    *renderer,
+                    "-f",
+                    str(page),
+                    "-l",
+                    str(page),
+                    "-scale-to",
+                    "1200",
+                    "-singlefile",
+                    "-png",
+                    str(source),
+                    str(target),
+                ],
                 timeout=20,
                 check=True,
                 capture_output=True,
@@ -291,6 +332,7 @@ def render_safety_form(record, layout: str | None = None):
         Paragraph(escape(banners.get(payload.get("form_key"), "SAFETY FORM")), styles["Title"]),
         Paragraph(escape(record["title"]), styles["Heading1"]),
         para(f"SLIOps | {record['id']} | Revision {record['revision']} | {record['state']} | Layout {layout}"),
+        *([para(f"Prepared by {payload['prepared_by']['name']} ({record['owner']})")] if payload.get("prepared_by") else []),
         para(
             f"Schema {payload.get('schema_id')} version {payload.get('schema_version')} | "
             f"Hash {payload.get('schema_hash')} | Approval {payload.get('approval_reference') or 'not published'}"
@@ -368,6 +410,8 @@ def render_versioned_record(record, version):
         Spacer(1, 12),
     ]
     p = record["payload"]
+    if p.get("prepared_by"):
+        story.append(para(f"Prepared by {p['prepared_by']['name']} ({record['owner']})"))
     if version == "handover-v1":
         story += section("Shift reference", [("Shift ID", p.get("shift_id"))])
         for label in HANDOVER:
