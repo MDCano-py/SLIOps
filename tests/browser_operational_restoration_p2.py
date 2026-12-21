@@ -54,7 +54,8 @@ def run():
             assert page.locator(".safety-tile [data-act=safety-new]").count() == 4
             page.locator("#nav").get_by_role("button", name="Control Room", exact=True).click()
             page.get_by_role("tab", name="Notes & MOC", exact=True).wait_for()
-            assert not page.locator("#mandatory-gate").count()
+            assert not page.locator("#mandatory-gate").is_visible()
+            assert fixture.req("GET", "/notices", user="op").json() == []
             browser.close()
             print("PASS: acknowledgement on entry, Escape protection, reload, two receipts, ACT, four active safety templates")
     finally:
