@@ -49,6 +49,7 @@ import {
 
 import { pendingCopies, forget, stash, snapshot, restore } from "./recovery.js";
 import { restoreEntry } from "./forms.js";
+import { allowedPage, allowedTabs, writeRoute } from "./routes.js";
 import { label } from "./workspace.js";
 import { workflowEditor } from "./workflows.js";
 import { openSafetyEditor, addSafetyLine, removeSafetyLine } from "./safety.js";
@@ -191,7 +192,7 @@ export const ACTIONS = {
   "safety-import"() {
     modal(
       "Import safety form definition",
-      `<p class="hint">Paste a complete BOL, JSA Full, JSA Lite or Safe Work Permit definition. Recovered inventory cannot be published. An approval reference is required before operators can use it.</p>
+      `<p class="hint">Paste a complete BOL, JSA Full, JSA Lite or Safe Work Permit definition. Incomplete recovered inventory cannot be published. A High Administrator can activate a complete definition without an external approval reference.</p>
       <div class="btnrow">${button("Import recovered WOS drafts", "safety-import-recovered")}</div>
       <form id="schema-form" class="form">${field("Source label", "source_label", "", "text", true)}
       <div class="wide"><label for="definition">Definition JSON</label><textarea id="definition" name="definition" required></textarea></div>
@@ -291,10 +292,18 @@ export const ACTIONS = {
       await ACTIONS["safety-definitions"]();
     });
   },
+  "safety-activate-recovered"() {
+    formModal(
+      "Activate safety and transport forms",
+      `<p class="wide">Activate the recovered, contract-validated form templates that do not already have a published version. Existing published versions remain unchanged. Required signatures and individual permit approvals remain in force.</p>`,
+      (_fd, key) => post("/safety-forms/schemas/import-recovered", { activate: true }, { key }),
+      "Available forms activated",
+    );
+  },
   "safety-publish"(id) {
     formModal(
       "Publish definition",
-      field("HSE or transport approval reference", "approval_reference", "", "text", true),
+      field("Reference (optional)", "approval_reference", "", "text", false),
       (fd) => post("/safety-forms/schemas/" + id + "/publish", { approval_reference: fd.get("approval_reference") }),
       "Definition published",
     );
@@ -876,7 +885,7 @@ export const ACTIONS = {
   },
   "send-feedback"() {
     formModal(
-      "Send feedback to platform administrators",
+      "Send feedback to developers",
       select("Category", "category", ["Issue", "Suggestion", "Question"]) +
         field("Subject", "title", "", "text", true) +
         area("Details (do not include passwords or secrets)", "detail", "", true),
@@ -913,6 +922,7 @@ export const ACTIONS = {
     );
   },
   async go(id) {
+    if (!allowedPage(id, state.me.roles)) throw new Error("This page is not available for your role.");
     await close();
     if ($("#modal").open) return;
     // Do not leave a full-page editor with unsaved work on the server.
@@ -924,17 +934,24 @@ export const ACTIONS = {
     state.requestWorkspace = null;
     state.safetyWorkspace = null;
     state.page = id;
-    state.tab = id === "Administration" ? "Users & Roles" : id === "Forms" ? "Available forms" : "Overview";
+    state.tab = allowedTabs(id, state.me.roles)[0];
     state.filters = {};
     $("#alert").innerHTML = "";
     await reload();
+    if (!state.routeRestoring) writeRoute(state);
     post("/activity", { action: "page_view", target: id }).catch(() => {});
   },
   tab(id) {
+    if (!allowedTabs(state.page, state.me.roles).includes(id)) return;
     state.tab = id;
     render();
+    if (!state.routeRestoring) writeRoute(state);
   },
-  close: () => close(),
+  async close() {
+    if (state.page === "Control Room" && state.notices.length && $("#mandatory-gate")) return;
+    await close();
+    if (state.page === "Control Room" && state.notices.length && !$("#modal").open) render();
+  },
   notices: () => notices(),
   async open(id) {
     openRecord(await find(id));
@@ -946,6 +963,11 @@ export const ACTIONS = {
       return;
     }
     modal((r.state === "draft" ? "Continue " : "Edit ") + r.title, entryForm(r.kind, r));
+    attachForms();
+  },
+  "new-act"(id) {
+    if (!["Short-term ACT", "Long-term ACT"].includes(id)) return;
+    modal("New " + id, entryForm("note", { payload: { type: id } }));
     attachForms();
   },
   "new-record"(id) {
@@ -1043,7 +1065,7 @@ export const ACTIONS = {
             ? button("Open PDF", "pdf-open", id + "|" + x.revision)
             : x.snapshot.redacted
               ? badge("Partial view")
-              : button("JSON", "export-json", id + "|" + x.revision) +
+              : x.snapshot.kind === "coverage" ? "" : button("JSON", "export-json", id + "|" + x.revision) +
                 button("PDF", "export-pdf", id + "|" + x.revision),
         ]),
       ),
@@ -1081,6 +1103,19 @@ export const ACTIONS = {
     await reload();
   },
 
+  "coverage-start"() {
+    const now = new Date().toISOString();
+    const shifts = state.records.filter((s) => s.kind === "shift" && s.state === "published" && s.payload.start > now && s.payload.assignments.some((a) => a.email === state.me.email) && !state.records.some((r) => r.kind === "coverage" && r.state === "published" && r.owner === state.me.email && r.payload.shift_id === s.id));
+    if (!shifts.length) {
+      modal("Request coverage", `<p>No eligible future published shift is assigned to you, or coverage is already open.</p>${button("View schedule", "go", "Schedule")}`);
+      return;
+    }
+    formModal("Request coverage", select("Your published shift", "shift_id", shifts.map((s) => ({ value: s.id, label: `${s.title} · ${fmt(s.payload.start)}` }))) + area("Reason", "reason", "", true), (fd, key) => {
+      const s = shifts.find((x) => x.id === fd.get("shift_id"));
+      if (!s) throw new Error("Select a published shift.");
+      return post("/coverage", { shift_id: s.id, revision: s.revision, reason: fd.get("reason") }, { key });
+    }, "Coverage requested");
+  },
   coverage(id) {
     const r = rec(id);
     formModal(
@@ -1089,6 +1124,21 @@ export const ACTIONS = {
       (fd, key) => post("/coverage", { shift_id: id, revision: r.revision, reason: fd.get("reason") }, { key }),
       "Coverage requested",
     );
+  },
+  "coverage-pickup"(id) {
+    const r = rec(id);
+    formModal("Pick up shift", `<p class="wide">Apply to cover this shift. Your schedule changes only after a supervisor awards coverage and validates eligibility.</p>`,
+      () => post("/coverage/" + id + "/apply", { revision: r.revision }), "Application recorded");
+  },
+  "coverage-cancel"(id) {
+    const r = rec(id);
+    formModal("Cancel coverage request", `<p class="wide">Your original shift remains assigned to you. Any applicants will be notified.</p>` + area("Cancellation reason (optional)", "reason"),
+      (fd) => post("/coverage/" + id + "/cancel", { revision: r.revision, reason: fd.get("reason") || "" }), "Coverage request cancelled");
+  },
+  "coverage-withdraw"(id) {
+    const r = rec(id);
+    formModal("Withdraw application", `<p class="wide">Withdraw your offer to cover this shift. The original assignment remains unchanged.</p>`,
+      () => post("/coverage/" + id + "/withdraw", { revision: r.revision }), "Application withdrawn");
   },
   async apply(id) {
     await post("/coverage/" + id + "/apply", { revision: rec(id).revision });
@@ -1676,6 +1726,7 @@ export const ACTIONS = {
     const tree = x.locations.map((l) => ({ ...l, path: path(l) })).sort((a, b) => a.path.localeCompare(b.path));
     modal(
       "MaintainX discovery",
+      `<p>Mapped sites: ${esc(x.mapped_site_count ?? "Unknown")} · Work orders in snapshot: ${esc(x.work_order_count ?? "Unknown")}</p><p class="hint">${x.api_process_credentials_present ? "Credentials present in the API process; this is not a verified connection." : "No credentials visible to the API process. The separate snapshot worker may have its own configuration."} ${x.live_work_order_write_implemented ? "" : "Live work order creation is not implemented."}</p>` +
       (x.sync_status?.status === "failed"
         ? '<p class="notice">The latest refresh failed. Check access and retry the sync. Previously linked sites are preserved.</p>'
         : "") +

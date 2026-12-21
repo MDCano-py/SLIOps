@@ -293,12 +293,13 @@ def preview_page(raw, page, scanner, *, command="/usr/bin/pdftoppm"):
     }
 
 
-SAFETY_LAYOUTS = {
+SAFETY_LAYOUTS_V1 = {
     "bol": "bol-v1",
     "jsa_full": "jsa-full-v1",
     "jsa_lite": "jsa-lite-v1",
     "swp": "swp-v1",
 }
+SAFETY_LAYOUTS = {key: version.removesuffix("-v1") + "-v2" for key, version in SAFETY_LAYOUTS_V1.items()}
 
 
 def renderer_for(record):
@@ -322,6 +323,9 @@ def render_safety_form(record, layout: str | None = None):
     styles = getSampleStyleSheet()
     payload = record["payload"]
     layout = layout or renderer_for(record)
+    modern = layout in SAFETY_LAYOUTS.values()
+    display_title = record["title"].removesuffix(" (recovered draft)") if modern else record["title"]
+    reference = payload.get("approval_reference") or ("No external template reference" if modern else "not published")
     banners = {
         "bol": "BILL OF LADING",
         "jsa_full": "JOB SAFETY ANALYSIS — FULL",
@@ -334,12 +338,13 @@ def render_safety_form(record, layout: str | None = None):
 
     story = [
         Paragraph(escape(banners.get(payload.get("form_key"), "SAFETY FORM")), styles["Title"]),
-        Paragraph(escape(record["title"]), styles["Heading1"]),
+        Paragraph(escape(display_title), styles["Heading1"]),
+        *([Paragraph("COMPLETED RECORD" if record["state"] == "approved" else "CURRENT REVISION - NOT A CURRENT APPROVAL", styles["Heading2"])] if modern else []),
         para(f"SLIOps | {record['id']} | Revision {record['revision']} | {record['state']} | Layout {layout}"),
         *([para(f"Prepared by {payload['prepared_by']['name']} ({record['owner']})")] if payload.get("prepared_by") else []),
         para(
             f"Schema {payload.get('schema_id')} version {payload.get('schema_version')} | "
-            f"Hash {payload.get('schema_hash')} | Approval {payload.get('approval_reference') or 'not published'}"
+            f"Hash {payload.get('schema_hash')} | {'Template reference' if modern else 'Approval'} {reference}"
         ),
         Spacer(1, 8),
     ]
@@ -361,15 +366,16 @@ def render_safety_form(record, layout: str | None = None):
                 story.append(Paragraph(f"Line {index}", styles["Heading3"]))
                 for column in repeat["columns"]:
                     story.extend([para(column["label"]), para(row.get(column["key"], ""))])
+    role_labels = {item["role"]: item["label"] for item in [*definition.get("signatures", []), *definition.get("approvals", [])]} if modern else {}
     if payload.get("signed"):
         story.append(Paragraph("Signatures", styles["Heading2"]))
         for role, item in payload["signed"].items():
-            story.append(para(f"{role}: {item.get('name')} at {item.get('at')} ({item.get('method')})"))
+            story.append(para(f"{role_labels.get(role, role)}: {item.get('name')} at {item.get('at')} ({item.get('method')})"))
     if payload.get("decisions"):
         story.append(Paragraph("Approvals", styles["Heading2"]))
         for role, item in payload["decisions"].items():
             story.append(
-                para(f"{role}: {item.get('decision')} by {item.get('name')} at {item.get('at')} {item.get('comment') or ''}")
+                para(f"{role_labels.get(role, role)}: {item.get('decision')} by {item.get('name')} at {item.get('at')} {item.get('comment') or ''}")
             )
     if payload.get("amendment"):
         story.append(Paragraph("Amendment", styles["Heading2"]))
@@ -392,12 +398,12 @@ def render_versioned_record(record, version):
         from app.vendor_pdf import render_vendor_pdf
 
         return render_vendor_pdf(record)
-    if version in {"safety-form-v1", *SAFETY_LAYOUTS.values()}:
+    if version in {"safety-form-v1", *SAFETY_LAYOUTS_V1.values(), *SAFETY_LAYOUTS.values()}:
         need(record["kind"] == "safety_form", "Renderer does not match record kind")
         current = renderer_for(record)
-        # Historical safety-form-v1 exports remain readable; new exports pin the form-specific layout.
-        need(version == current or version == "safety-form-v1", "Renderer does not match record kind")
-        return render_safety_form(record, layout=version if version != "safety-form-v1" else current)
+        legacy = SAFETY_LAYOUTS_V1.get(record["payload"].get("form_key"), "safety-form-v1")
+        need(version in (current, legacy, "safety-form-v1"), "Renderer does not match record kind")
+        return render_safety_form(record, layout=legacy if version == "safety-form-v1" else version)
     if version not in ("handover-v1", "structured-form-v1"):
         fail(422, "Unsupported renderer version")
     if not (record["kind"] == "form" and version == "structured-form-v1") and renderer_for(record) != version:

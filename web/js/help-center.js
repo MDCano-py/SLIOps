@@ -1,0 +1,72 @@
+// Module handbook. Explanations are not permission grants; API authorization remains authoritative.
+import { esc, state, ops, admin } from "./core.js";
+import { button, head } from "./components.js";
+
+const sections = [
+  ["Getting started", "Home", [
+    ["What is SLIOps?", "SLIOps is the operational workflow hub for requests, documents, schedules, handovers, notices, and auditable records. It is not live SCADA and does not issue process-control commands."],
+    ["Home: where do I begin?", "Home summarizes assignments, upcoming shifts and work requiring attention. Start in My Work for items assigned specifically to you."],
+    ["Navigation and time", "Use the sidebar to open modules. Direct links and browser refresh restore the page and tab where permitted. Operational timestamps use Central time. Theme preferences are saved to your account."],
+    ["Drafts, autosave and notifications", "A saved indicator means the draft reached the server. Check My Work or Forms > My drafts. A local recovery copy is not a submitted record. Mark read clears an ordinary notification; mandatory notices require explicit acknowledgement."]
+  ]],
+  ["Control Room", "Control Room", [
+    ["Control Room: overview and station selection", "The Control Room organizes shift continuity and operational records. Select a station or all authorized stations. Global records may remain visible. Managers can see all configured stations; operators see assigned stations. Authorization is enforced by the server, not by this filter."],
+    ["Control Room: mandatory acknowledgements", "If you hold the operator role, outstanding mandatory notices automatically open when entering Control Room. Read and acknowledge every notice revision before continuing. The server blocks operational access until cleared. Ordinary notes and notifications are not mandatory notices. A revised mandatory notice can require a fresh receipt."],
+    ["Control Room: Shift Log", "Record an event with the station, category, summary, observation, start and optional end, priority and follow-up assignments. An ongoing event has no end. Filter the continuous history by location, category and date. Site and equipment history depends on access and mapped MaintainX assets."],
+    ["Control Room: Working Board", "Track operational issues, non-routine work and affected units. Record priority, pinning, actions taken, expected resolution and assignees. Keep unresolved items visible for shift continuity. Owners and authorized managers can edit where permitted."],
+    ["Control Room: Notes & MOC and ACT", "Create operational notes, pressing points, known issues, lessons learned, MOCs and mandatory notices. Short-term and long-term ACT are tracked in the same workspace with due dates and responsible people. A supervisor or administrator publishes mandatory notices to selected operators or explicitly to all active operators. An MOC record is not by itself authorization to change equipment or process conditions."],
+    ["Control Room: Handovers", "Choose a published or completed shift you are assigned to, or a shift you manage. Verify departing and incoming crew, review the structured sections and suggested carryover, and record unit conditions and work orders. Submit the handover once it is accurate. The receiving operator acknowledges during a later scheduled shift at a source station. Corrections retain the prior revision."],
+    ["Control Room: Tasks", "Assign work to authorized operators, include instructions, priority, due date and ETA. The assignee can update progress; completion is recorded. Supervisors can monitor open work. A task does not replace a safe work permit or an approved maintenance procedure."],
+    ["Control Room: SOPs", "Authorized managers publish procedures with their scope, prerequisites and revision identifier. Operators review the relevant published procedure and acknowledge it where requested. Follow applicable operating and safety requirements."],
+    ["Control Room: Ops Calendar, Supervisor and Reports", "The Ops Calendar shows scheduled shifts, events, tasks and coverage context. Managers use Supervisor to monitor coverage and operational work. Reports and site history display records the current user is authorized to see; they are not live sensor dashboards."],
+    ["Control Room: Why is a station or equipment missing?", "Check your published assignment and the canonical location registry. Administrators map the sites to MaintainX locations and verify the latest inventory snapshot. Missing assets or an unavailable integration must not be represented as live equipment data."]
+  ]],
+  ["Schedule and Job Board", "Job Board", [
+    ["Schedule: how shifts work", "Published shifts drive the active assignment. Managers assign the configured number of operators to distinct sites, validate overlaps, and publish. Employees review their own assignments. Started shifts cannot be rewritten by the generic editor."],
+    ["Schedule: importing a roster", "Authorized managers download the supported roster template, fill site assignments and Central-time windows, validate and preview, then publish. The server checks staffing and conflicting assignments."],
+    ["Job Board: request coverage", "Select your own upcoming published shift and explain why coverage is needed. An open request does not remove your assignment. Until coverage is awarded, you remain responsible for that shift."],
+    ["Job Board: pick up a shift", "Open an available coverage request and choose Pick up shift. This submits an application. A supervisor awards an eligible replacement after schedule validation. The schedule changes only when the award succeeds."],
+    ["Job Board: cancel or withdraw", "Requesters can cancel their own open request and applicants can withdraw before award. Cancelling does not change the original shift. Once a replacement is awarded, contact scheduling for any further change."]
+  ]],
+  ["Forms and safety", "Forms", [
+    ["Forms: what is available?", "Open Forms to start safety, transport, operations or other published workflows. My drafts contains unfinished records and My submissions contains submitted work. A reference-only template cannot authorize work."],
+    ["Safe Work Permit: signatures and approval", "Assign Person in Charge and Approving Representative as signers. Assign an independent Permit Approver with the required supervisor or administrator role. The requester and any signer cannot be the final approver. Selecting a person does not sign for them. Each assigned person signs under their own account; the approver reviews after the required signatures. Work must not begin merely because the form was submitted."],
+    ["JSA Full and JSA Lite", "Select the appropriate variant for the task and follow the applicable site safety procedure. Record activities, hazards, controls and PPE. Required signers review and sign individually. Lite is not a substitute for a required full JSA."],
+    ["Bill of Lading: transport", "Enter shipment, shipper, consignee, carrier and material details. Complete applicable regulated-material fields. The preparer/shipper and any required additional signers sign, then an independent transport reviewer completes the approval."],
+    ["Forms: signing on submission", "Only check the consent box if you are assigned a signature role and intend to sign it electronically. The signed record stores the authenticated signer, role, timestamp, consent and method. Other assigned signers open the item from My Work."],
+    ["Forms: completed PDF", "Once every required signature and approval is recorded, the record is marked approved. Open it from My submissions or Records & Archive and download the completed PDF. An export before completion is only a current revision, not an approved document."],
+    ["Forms: returned records and amendments", "A reviewer may return a record with a reason. Correct it and resubmit; new signatures and approvals are required for the revised record where applicable. Submitted immutable records use the amendment workflow. Prior revisions are preserved."]
+  ]],
+  ["Requests and documents", "Requests", [
+    ["Requests: submit and track", "Start the appropriate request from Forms or Requests. Provide the required structured data and assigned participants. Track the current workflow step and review status in Requests or My Work."],
+    ["Vendor onboarding", "Assign the contributors responsible for each section, then the designated reviewer and accounts payable. Sensitive vendor and tax information is restricted to the authorized contributors and reviewers. Do not share vendor details through general notes."],
+    ["Documents and agreements", "Open Documents to prepare or review documents that you are authorized to access. Assigned signers review the actual PDF and explicitly consent to their own signature. The completed agreement and signature history are retained. Legal or external signing features depend on configuration."],
+    ["My Work", "My Work lists outstanding assigned records, signatures, approvals, drafts and notices. A notification is not equivalent to completing its underlying action."]
+  ]],
+  ["Records, reporting and audit", "Records & Archive", [
+    ["Records & Archive", "Search the records available to your account. Open a record to review details and history. Earlier revisions are retained and access-controlled. Archiving does not erase the audit trail."],
+    ["Data & Reports", "Use reports and exports for authorized operational data. Numbers reflect stored records and configured integrations, not an independent real-time SCADA feed. Check data freshness and report scope."],
+    ["History and exports", "A record revision captures the saved state at that point in time. Export rights follow record access. Coverage requests are managed within Job Board; its ordinary viewer does not need PDF or JSON controls."]
+  ]],
+  ["Roles, permissions and access", "Administration", [
+    ["Employee", "Enrolled employees can access their own work, authorized requests and documents, available forms, and the Job Board according to policy. Operations-only modules require an operations role. They cannot assign themselves privileged roles."],
+    ["Operator", "Operators work with shift assignments, site-scoped operational history, relevant shared records and assigned tasks. Mandatory notices gate operational access even if the user also has an administrator role. Unassigned or private records can be blocked."],
+    ["Supervisor", "Supervisors manage operational workflows, schedule staffing, review applications and award coverage, publish required notices and SOPs, and monitor authorized operational records. This role does not automatically grant access to every private document or sensitive vendor section."],
+    ["Administrator", "Administrators have operational management and site-registry functions. High Administrators handle privileged user enrollment and roles, safety template activation and restricted audit administration. No UI label replaces server-side permission checks."],
+    ["Vendor reviewer, AP, Legal and Logistics", "Functional roles grant access to their specific workflow responsibilities rather than blanket administrative access. Accounts payable and vendor reviewers have distinct contributions. Legal access depends on the assigned document or workflow. Logistics features depend on the enabled integration and policy."],
+    ["Why is something hidden or blocked?", "Roles, record ownership, assignments, audience, station coverage, workflow state and active mandatory notices all affect what is visible or actionable. A hidden button is not the security boundary; the API checks permissions. If access is unexpectedly blocked, contact an administrator rather than changing another user's credentials."]
+  ]],
+  ["Administration and integrations", "Administration", [
+    ["Administration: identity and access", "High Administrators enroll real company identities, assign required roles and verify the identity subject link. Enabled users still need valid authentication. Do not use shared accounts or production test identities."],
+    ["Administration: locations and MaintainX", "MaintainX discovery retrieves configured locations and assets; approved mappings link them to canonical SLIOps locations. Review last successful sync and mapping failures. Live work order creation is not assumed to be enabled. Configure secrets through the approved deployment process."],
+    ["Administration: safety templates", "High Administrators can activate contract-validated recovered form templates or publish new versions. No separate external HSE reference is required by SLIOps for template activation. Individual permit approval and required signatures remain in force; company safety rules still apply."],
+    ["Administration: audit and release readiness", "High Administrators use the Audit Explorer to inspect authorized events. Verify actual identities, schedule and mappings, template versions, integration status and end-to-end workflows before production promotion. Never treat test fixtures as production records."]
+  ]]
+];
+export function helpCenter() {
+  const permitted = (page) => !["Control Room", "Schedule"].includes(page) || ops();
+  const link = (page) => permitted(page) && (page !== "Administration" || admin()) ? button("Open " + page, "go", page) : "";
+  return head("Start Center", "SLIOps handbook and frequently asked questions", button("Send feedback", "send-feedback")) +
+    `<section class="card"><h2>Platform guide</h2><p>Learn what each module does, how workflows move, and what your permissions allow.</p><p class="sub">Your roles: ${esc((state.me.roles || []).map((r) => r.replaceAll("_", " ")).join(", "))}</p><div class="catalog-search"><label for="find-help">Search documentation</label><input id="find-help" type="search" placeholder="Try handover, signatures, pickup, access…"><span id="form-count" aria-live="polite"></span></div><div class="p3-help-index">${sections.map(([title], i) => `<button type="button" data-help-jump="${i}">${esc(title)}</button>`).join(" · ")}</div></section>` +
+    sections.map(([title, page, items], i) => `<section id="help-${i}" class="card p3-help-section"><div class="p3-coverage-heading"><h2>${esc(title)}</h2>${link(page)}</div>${items.map(([q, a]) => `<details class="qa"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</section>`).join("");
+}

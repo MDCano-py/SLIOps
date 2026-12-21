@@ -158,6 +158,13 @@ def create_app(db, config, objects=None, policy: Policy | None = None):
             api.mount("/assets/releases", StaticFiles(directory=str(releases_dir)), name="ui_releases")
     api.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
+    @api.get("/signed-out", response_class=HTMLResponse)
+    def signed_out():
+        page = ui_root() / "signed-out.html"
+        if not page.is_file():
+            page = ROOT / "web" / "signed-out.html"
+        return HTMLResponse(page.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
     @api.get("/", response_class=HTMLResponse)
     def home():
         index = ui_root() / "index.html"

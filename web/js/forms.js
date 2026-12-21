@@ -6,6 +6,7 @@ import {
   by,
   people,
   locations,
+  controlSites,
   toCentralInput,
   fromCentralInput,
   manage,
@@ -76,7 +77,7 @@ export function entryForm(k, r = null, amendment = false) {
   let b = "";
   if (k === "shift_log") {
     b =
-      select("Site", "location", locations(), p.location) +
+      select("Site", "location", locations(), p.location || state.controlSite) +
       `<div><label for="asset_id">Equipment <span class="sub">· optional</span></label><select id="asset_id" name="asset_id" data-selected="${esc(p.asset_id || "")}"><option value="">Entire site</option></select>
         <p class="hint" id="assetstatus" aria-live="polite"></p></div>` +
       field("Summary", "summary", p.summary, "text", true) +
@@ -101,10 +102,26 @@ export function entryForm(k, r = null, amendment = false) {
         multiPicker("Assigned locations", "locations" + i, locations(), a.locations || [], { selectAll: true });
     }
   } else if (k === "handover") {
+    const shift = by("shift").find((s) => s.id === p.shift_id);
+    const crew = shift?.payload.assignments || [];
+    const departure = crew.filter((a) => manage() || a.email === state.me.email);
+    const receiving = new Map();
+    if (shift) {
+      const next = by("shift").filter((s) => s.state === "published" && s.payload.start >= shift.payload.end)
+        .sort((a, b) => a.payload.start.localeCompare(b.payload.start));
+      for (const site of new Set(departure.flatMap((a) => a.locations))) {
+        const first = next.find((s) => s.payload.assignments.some((a) => a.locations.includes(site)));
+        for (const a of first?.payload.assignments || []) if (a.locations.includes(site)) receiving.set(a.email, a);
+      }
+    }
+    const contactOption = (a) => ({ value: a.email, label: `${state.cat.users.find((u) => u.email === a.email)?.name || a.email} · ${a.locations.map((id) => state.cat.locations.find((l) => l.id === id)?.name || id).join(", ")}` });
     b =
       field("Title", "title", r?.title || "Shift handover", "text", true) +
       `<input type="hidden" name="shift_id" value="${esc(p.shift_id)}">` +
-      state.cat.handover.map((x, i) => area(x, "section" + i, p.sections?.[x] || "")).join("") +
+      (shift ? `<div class="wide card"><h3>Scheduled handover context</h3><p>${esc(shift.payload.shift_type)} shift · ${esc(fmt(shift.payload.start))} to ${esc(fmt(shift.payload.end))}</p>${crew.map((a) => `<p>${esc(state.cat.users.find((u) => u.email === a.email)?.name || a.email)} · ${esc(a.locations.map((id) => state.cat.locations.find((l) => l.id === id)?.name || id).join(", "))}</p>`).join("")}<p class="hint">Review the departing / incoming operators and prefilled conditions below before submitting.</p></div>` : `<p class="wide hint">Shift details unavailable in the loaded workspace. Confirm the selected shift before submitting.</p>`) +
+      select("Departing operator", "departing_operator", departure.map(contactOption), p.departing_operator || (departure.length === 1 ? departure[0].email : ""), { optional: true, placeholder: "Choose scheduled operator" }) +
+      select("Incoming operator", "incoming_operator", [...receiving.values()].map(contactOption), p.incoming_operator || "", { optional: true, placeholder: receiving.size ? "Choose next scheduled operator" : "No next published assignment" }) +
+      state.cat.handover.map((x, i) => area(x === "OOS Equipment and Devices" ? "OOS equipment and devices (mechanical / buckets)" : x, "section" + i, p.sections?.[x] || "")).join("") +
       `<div class="wide"><h3>Work orders</h3><div id="woRows">${(p.work_orders || []).map((x) => rowFields("wo", x)).join("")}</div>${button("Add work order", "add-wo")}</div>` +
       `<div class="wide"><h3>Unit conditions</h3><div id="unitRows">${(p.unit_conditions || []).map((x) => rowFields("unit", x)).join("")}</div>${button("Add unit condition", "add-unit")}</div>`;
   } else if (k === "form") {
@@ -116,9 +133,20 @@ export function entryForm(k, r = null, amendment = false) {
     b =
       field("Title", "title", r?.title, "text", true) +
       (k === "note" ? select("Type", "type", state.cat.notes, p.type || "Operational note") : "") +
-      area("Details", "body", p.body, true) +
-      (k === "note" ? noticeAudience(p) : "") +
+      (["note", "working", "task", "sop", "calendar"].includes(k) ? `<div class="wide" data-station-field>${select("Station scope", "location", [...controlSites(), ...(p.location && !controlSites().some((l) => l.value === p.location) ? [{ value: p.location, label: state.cat.locations.find((l) => l.id === p.location)?.name || p.location }] : [])], p.location ?? (r?.id ? "" : state.controlSite || ""), { optional: true, placeholder: "Global / not station-specific" })}</div>` : "") +
+      (k === "working" ? select("Board kind", "board_kind", ["non_routine", "pressing_point", "work_order", "operating_issue"].map((value) => ({ value, label: value.replaceAll("_", " ") })), p.board_kind || "operating_issue") : "") +
+      (k === "note" ? select("Urgency", "urgency", ["Normal", "Attention", "Urgent", "High", "Critical"], p.urgency || "Normal") : "") +
+      (["working", "task"].includes(k) ? select("Priority", "priority", ["Normal", "Attention", "Urgent", "High", "Critical"], p.priority || "Normal") : "") +
+      (["note", "working"].includes(k) ? `<label class="wide"><input type="checkbox" name="pinned" value="yes" ${p.pinned ? "checked" : ""}> Pin to board</label>` : "") +
+      (k === "working" ? field("Affected units", "affected_units", p.affected_units || "") : "") +
+      (k === "sop" ? field("Revision identifier", "procedure_revision", p.procedure_revision || "") + area("Purpose and scope", "purpose", p.purpose || "") + area("Prerequisites and safety requirements", "prerequisites", p.prerequisites || "") : "") +
+      (k === "calendar" ? field("Category", "event_category", p.event_category || "") : "") +
+      area(k === "sop" ? "Procedure steps" : k === "task" ? "Instructions" : k === "calendar" ? "Event notes" : "Details", "body", p.body, true) +
+      (k === "working" ? area("Actions taken", "actions_taken", p.actions_taken || "") + field("Expected resolution · Central", "expected_resolution", p.expected_resolution ? toCentralInput(p.expected_resolution) : "", "datetime-local") : "") +
+      (k === "note" ? `<div class="wide" data-act-due>${field("Action due · Central", "act_due", p.due ? toCentralInput(p.due) : "", "datetime-local")}</div>` + noticeAudience(p) : "") +
       multiPicker("Assignees", "assignees", people("operator"), p.assignees || [], { selectAll: true }) +
+      (!people("operator").length ? `<p class="wide hint">No active enrolled operators are available. Ask an administrator to verify operator roles and identity enrollment.</p>` : "") +
+      (k === "task" ? field("ETA · Central", "eta", p.eta ? toCentralInput(p.eta) : "", "datetime-local") + (r?.id ? `<p class="hint">Progress: ${esc(p.progress ?? 0)}%. Use the task progress action to update it.</p>` : `<div><label for="progress">Initial progress (%)</label><input id="progress" name="progress" type="number" min="0" max="100" step="1" value="0"></div>`) : "") +
       (k === "task" || k === "calendar"
         ? field(
             k === "calendar" ? "Event time · Central" : "Due · Central",
@@ -127,7 +155,8 @@ export function entryForm(k, r = null, amendment = false) {
             "datetime-local",
             k === "calendar",
           )
-        : "");
+        : "") +
+      (k === "calendar" ? field("Ends · Central (optional)", "event_end", p.event_end ? toCentralInput(p.event_end) : "", "datetime-local") : "");
   }
   const fin = final(k);
   const draftable = !amendment && (!r?.id || r.state === "draft");
@@ -164,7 +193,18 @@ function bindNoticeAudience(f) {
   const box = f.querySelector("[data-notice-audience]");
   if (!box) return;
   const update = () => {
-    const mandatory = f.querySelector("#type")?.value === "Mandatory notice";
+    const type = f.querySelector("#type")?.value;
+    const mandatory = type === "Mandatory notice";
+    const actDue = f.querySelector("[data-act-due]");
+    if (actDue) {
+      actDue.hidden = !["Short-term ACT", "Long-term ACT"].includes(type);
+      actDue.querySelector("input").disabled = actDue.hidden;
+    }
+    const station = f.querySelector("[data-station-field]");
+    if (station) {
+      station.hidden = mandatory;
+      station.querySelector("select").disabled = mandatory;
+    }
     box.hidden = !mandatory;
     const all = f.querySelector("[name=audience_mode]:checked")?.value === "all_operators";
     box.querySelector("[data-confirm-all]").hidden = !(mandatory && all);
@@ -218,6 +258,8 @@ export function collect(f) {
   } else if (k === "handover") {
     p = {
       shift_id: a.shift_id,
+      departing_operator: a.departing_operator || null,
+      incoming_operator: a.incoming_operator || null,
       sections: Object.fromEntries(state.cat.handover.map((x, i) => [x, a["section" + i] || ""])),
       work_orders: rows(f, "wo"),
       unit_conditions: rows(f, "unit"),
@@ -231,7 +273,14 @@ export function collect(f) {
     p = {
       body: a.body,
       assignees: fd.getAll("assignees"),
-      ...(k === "note" ? { type: a.type } : {}),
+      ...(["note", "working", "task", "sop", "calendar"].includes(k) ? { location: a.location || null } : {}),
+      ...(k === "note" ? { type: a.type, urgency: a.urgency || "Normal", pinned: fd.has("pinned") } : {}),
+      ...(k === "working" ? { board_kind: a.board_kind || "operating_issue", priority: a.priority || "Normal", pinned: fd.has("pinned"), affected_units: a.affected_units || "" } : {}),
+      ...(k === "task" ? { priority: a.priority || "Normal", eta: a.eta ? fromCentralInput(a.eta) : null, ...(a.progress !== undefined ? { progress: Number(a.progress || 0) } : {}) } : {}),
+      ...(k === "working" ? { actions_taken: a.actions_taken || "", expected_resolution: a.expected_resolution ? fromCentralInput(a.expected_resolution) : null } : {}),
+      ...(k === "sop" ? { procedure_revision: a.procedure_revision || "", purpose: a.purpose || "", prerequisites: a.prerequisites || "" } : {}),
+      ...(k === "calendar" ? { event_category: a.event_category || "", event_end: a.event_end ? fromCentralInput(a.event_end) : null } : {}),
+      ...(k === "note" && ["Short-term ACT", "Long-term ACT"].includes(a.type) ? { due: a.act_due ? fromCentralInput(a.act_due) : null } : {}),
       ...(k === "note" && a.type === "Mandatory notice"
         ? { audience_mode: a.audience_mode || null, confirm_all_operators: fd.has("confirm_all_operators") }
         : {}),
@@ -501,7 +550,8 @@ export function handoverLauncher() {
     .filter(
       (r) =>
         ["published", "completed"].includes(r.state) &&
-        (manage() || r.payload.assignments.some((a) => a.email === state.me.email)),
+        (manage() || r.payload.assignments.some((a) => a.email === state.me.email)) &&
+        (!state.controlSite || r.payload.assignments.some((a) => (manage() || a.email === state.me.email) && a.locations.includes(state.controlSite))),
     )
     .sort((a, b) => {
       const t = Date.now();

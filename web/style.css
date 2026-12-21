@@ -931,6 +931,29 @@ html[data-theme="classic"] .paper {
 .tablewrap td {
   overflow-wrap: anywhere;
 }
+/* P3 operational presentation. Preserve all existing theme palettes. */
+.tablewrap td:last-child button { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.p3-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin: 6px 0 12px; }
+.p3-actions button { white-space:nowrap; }
+.p3-record { margin: 12px 0; }
+.p3-record-grid { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 14px 0; }
+.p3-record-grid > div { border: 1px solid var(--line); padding:12px; min-width:0; border-radius:6px; }
+.p3-record-grid > div > span { display:block; font-size:.8rem; opacity:.78; margin-bottom:5px; }
+.p3-record-grid strong { display:block; overflow-wrap:anywhere; }
+.p3-wide { grid-column:1/-1; }
+.p3-prose { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; }
+.p3-coverage { border:1px solid var(--line); padding:16px; border-radius:8px; margin:8px 0; }
+.p3-coverage-heading { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+.p3-sign-guide { border:1px solid var(--line); border-radius:6px; padding:12px; margin-bottom:15px; line-height:1.5; }
+.p3-help-section { margin-top:18px; }
+.p3-help-section .qa { padding:8px 12px; margin:6px 0; }
+.p3-help-section .qa p { line-height:1.6; }
+.p3-help-index { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+#control-site-filter { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+#control-site-filter > div:first-child { flex:1; min-width:200px; max-width:460px; }
+#control-site-filter button { white-space:nowrap; }
+@media(max-width:650px) { .p3-record-grid { grid-template-columns:1fr; } }
+
 .modal:has(.tablewrap) {
   max-width: 1050px;
 }

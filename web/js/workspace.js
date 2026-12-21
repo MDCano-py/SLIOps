@@ -17,6 +17,7 @@ import {
 } from "./core.js";
 import { card, button, primary, head, tabs, recordTable, empty } from "./components.js";
 import { safetyPanel, safetyManagement } from "./safety.js";
+import { helpCenter } from "./help-center.js";
 
 export const label = (key) =>
   ({
@@ -93,6 +94,10 @@ export function forms() {
 export function bindCatalog() {
   const input = $("#find-form") || $("#find-help");
   if (!input) return;
+  document.querySelectorAll("[data-help-jump]").forEach((el) => el.addEventListener("click", () => {
+    if (input.value) { input.value = ""; input.dispatchEvent(new Event("input")); }
+    document.getElementById("help-" + el.dataset.helpJump)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }));
   const update = () => {
     const q = input.value.trim().toLowerCase();
     const items = [...document.querySelectorAll(".form-tile,.qa")];
@@ -104,12 +109,19 @@ export function bindCatalog() {
     }
     for (const group of document.querySelectorAll(".form-group"))
       group.hidden = !group.querySelector(".form-tile:not([hidden])");
+    for (const group of document.querySelectorAll(".p3-help-section"))
+      group.hidden = !group.querySelector(".qa:not([hidden])");
     $("#form-count").textContent = q ? (n ? `${n} found` : "No matches. Try another term.") : "";
   };
   input.addEventListener("input", update);
 }
 
 export function startCenter() {
+  return helpCenter();
+}
+
+// Retained legacy implementation is replaced by the searchable module handbook.
+export function legacyStartCenter() {
   const guides = [
     ["Start here", "Check tasks, signatures and notices for your account.", "My Work"],
     ["Daily workflow", "Choose a form or resume the latest saved draft.", "Forms"],
@@ -205,8 +217,10 @@ export function calendar(work = false) {
     first = month + "-01";
   const n = state.view === "Week" ? 7 : state.view === "Month" ? 42 : 1;
   const start = n === 7 ? addDays(anchor, -weekday(anchor)) : n === 42 ? addDays(first, -weekday(first)) : anchor;
-  const all = [...by("shift"), ...by("duty")].filter((r) => r.state !== "cancelled" && (!work || r.state !== "draft"));
-  const tasks = work ? [...by("calendar"), ...by("task")].filter((r) => r.state === "submitted") : [];
+  const site = work ? state.controlSite : null;
+  const matchesSite = (r) => !site || (r.kind === "shift" ? r.payload.assignments.some((a) => a.locations.includes(site)) : !r.payload.location || r.payload.location === site);
+  const all = [...by("shift"), ...by("duty")].filter((r) => r.state !== "cancelled" && (!work || r.state !== "draft") && matchesSite(r));
+  const tasks = work ? [...by("calendar"), ...by("task")].filter((r) => r.state === "submitted" && matchesSite(r)) : [];
   const open = work ? by("coverage").filter((r) => r.state === "published") : [];
   const loose = tasks.filter((r) => !r.payload.due);
   const days = Array.from({ length: n }, (_, i) => {
@@ -215,7 +229,7 @@ export function calendar(work = false) {
       to = Date.parse(fromCentralInput(addDays(day, 1) + "T00:00"));
     const items = [
       ...all.filter((r) => sortAt(r) < to && Date.parse(r.payload.end) > from),
-      ...tasks.filter((r) => r.payload.due && centralDate(r.payload.due) === day),
+      ...tasks.filter((r) => r.payload.due && (r.kind === "calendar" && r.payload.event_end ? Date.parse(r.payload.due) < to && Date.parse(r.payload.event_end) >= from : centralDate(r.payload.due) === day)),
     ].sort((a, b) => sortAt(a) - sortAt(b));
     const dayLabel = new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
       timeZone: "UTC",

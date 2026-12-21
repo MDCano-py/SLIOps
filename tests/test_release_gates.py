@@ -72,11 +72,11 @@ class FormSpecificPdf(SafetyForms):
         )
         pdf = self.req("POST", f"/records/{created['id']}/export", {"format": "pdf"}, user="op")
         text = PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
-        self.assertIn("bol-v1", text)
+        self.assertIn("bol-v2", text)
         self.assertIn("BILL OF LADING", text)
         with self.db.tx() as q:
             row = q.one("SELECT renderer FROM exports WHERE record_id=? ORDER BY at DESC LIMIT 1", (created["id"],))
-        self.assertEqual(row["renderer"], "bol-v1")
+        self.assertEqual(row["renderer"], "bol-v2")
 
 
 class VolumeBound(Base):

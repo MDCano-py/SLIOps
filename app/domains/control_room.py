@@ -50,6 +50,25 @@ def validate_handover(ctx, q, u, p, state, old):
     )
     if old:
         need(old["payload"]["shift_id"] == p["shift_id"], "Cannot change shift of handover")
+    previous = old["payload"] if old else {}
+    for key in ("departing_operator", "incoming_operator"):
+        p.setdefault(key, previous.get(key))
+    departing, incoming = p["departing_operator"], p["incoming_operator"]
+    if departing:
+        assignment = next((a for a in shift["payload"]["assignments"] if a["email"] == departing), None)
+        need(assignment and (can_manage(u) or departing == u["email"]), "Departing operator must be on the source shift")
+        if incoming:
+            candidates = set()
+            for site in assignment["locations"]:
+                next_assignment = q.one(
+                    "SELECT email FROM shift_assignments WHERE published=1 AND location_id=? AND starts_at>=? ORDER BY starts_at, email LIMIT 1",
+                    (site, shift["payload"]["end"]),
+                )
+                if next_assignment:
+                    candidates.add(next_assignment["email"])
+            need(incoming in candidates, "Incoming operator must be the next published assignment at a source site")
+    else:
+        need(not incoming, "Select a departing operator before selecting a receiving operator")
     need(isinstance(p.get("sections"), dict) and set(p["sections"]) == set(HANDOVER), "All handover sections required")
     for value in p["sections"].values():
         text(value, "Section", 12000, False)
@@ -104,8 +123,56 @@ def validate_handover(ctx, q, u, p, state, old):
 NOTICE_AUDIENCES = ("selected", "all_operators")
 
 
+def operational_metadata(p, old, defaults):
+    # Older clients may omit newly restored fields. Preserve existing values on edit.
+    previous = old["payload"] if old else {}
+    for key, default in defaults.items():
+        p.setdefault(key, previous.get(key, default))
+    for key in ("urgency", "priority"):
+        if key in defaults:
+            need(p[key] in ("Normal", "Attention", "Urgent", "High", "Critical"), f"Invalid {key}")
+    if "pinned" in defaults:
+        need(type(p["pinned"]) is bool, "Invalid pin value")
+    if "board_kind" in defaults:
+        need(p["board_kind"] in ("non_routine", "pressing_point", "work_order", "operating_issue"), "Invalid board kind")
+        text(p["affected_units"], "Affected units", 2000, False)
+    for key in ("eta", "expected_resolution", "event_end", "due"):
+        if key in defaults:
+            p[key] = timestamp(p[key]) if p[key] else None
+    for key, limit in (("actions_taken", 20000), ("procedure_revision", 120), ("purpose", 4000), ("prerequisites", 12000), ("event_category", 200)):
+        if key in defaults:
+            p[key] = text(p[key], key.replace("_", " ").title(), limit, False)
+
+
+def operational_location(ctx, q, u, p, old, *, mandatory=False):
+    previous = old["payload"].get("location") if old else None
+    location = p.get("location", previous)
+    if previous and location != previous:
+        need(can_manage(u), "Only a supervisor can change the scope of a station record")
+    if mandatory:
+        need(not location, "Mandatory notices use their explicit operator audience, not a station filter")
+    if not location:
+        p.pop("location", None)
+        p.pop("station_scoped", None)
+        return
+    if location != previous:
+        ctx.location(q, location)
+        need(can_manage(u) or q.one(
+            "SELECT 1 AS ok FROM shift_assignments WHERE published=1 AND email=? AND location_id=? AND ends_at>? LIMIT 1",
+            (u["email"], location, now()),
+        ), "Station is not in your published schedule")
+    p["location"] = location
+    p["station_scoped"] = True
+
+
 def validate_note(ctx, q, u, p, state, old):
     need(p.get("type") in NOTES, "Invalid note type")
+    operational_location(ctx, q, u, p, old, mandatory=p["type"] == "Mandatory notice")
+    operational_metadata(p, old, {"urgency": "Normal", "pinned": False})
+    if p["type"] in ("Short-term ACT", "Long-term ACT"):
+        operational_metadata(p, old, {"due": None})
+    else:
+        p.pop("due", None)
     need(can_manage(u) or p.get("type") != "Mandatory notice", "Supervisor required to publish mandatory notices")
     text(p.get("body"), "Details", 20000)
     mandatory = p["type"] == "Mandatory notice"
@@ -156,9 +223,18 @@ def notice_recipients(ctx, q, p) -> list[str]:
 def validate_board(kind):
     def validate(ctx, q, u, p, state, old):
         text(p.get("body"), "Details", 20000)
+        operational_location(ctx, q, u, p, old)
         p["assignees"] = ctx.users_valid(q, p.get("assignees", []), role_any=OPS)
+        if kind == "working":
+            operational_metadata(p, old, {"board_kind": "operating_issue", "priority": "Normal", "pinned": False, "affected_units": "", "actions_taken": "", "expected_resolution": None})
+        if kind == "sop":
+            operational_metadata(p, old, {"procedure_revision": "", "purpose": "", "prerequisites": ""})
+        if kind == "calendar":
+            operational_metadata(p, old, {"event_category": "", "event_end": None})
         if kind == "task":
-            integer(p.get("progress", 0), "Progress", 0, 100)
+            operational_metadata(p, old, {"priority": "Normal", "eta": None})
+            p.setdefault("progress", 0)
+            integer(p["progress"], "Progress", 0, 100)
             need(p["assignees"], "Task requires an assignee")
             if old:  # Progress changes go through the progress endpoint so they are attributed.
                 p["progress"] = old["payload"].get("progress", 0)
@@ -166,6 +242,8 @@ def validate_board(kind):
             need(p.get("due"), "Choose an event date and time")
         if p.get("due"):
             p["due"] = timestamp(p["due"])
+        if kind == "calendar" and p.get("event_end"):
+            need(p.get("due") and p["event_end"] >= p["due"], "Event end precedes its start")
         if kind == "sop":
             need(can_manage(u), "Supervisor required to manage SOPs")
         return p["assignees"]

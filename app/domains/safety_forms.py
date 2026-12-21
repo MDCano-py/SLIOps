@@ -1,7 +1,7 @@
 """Versioned BOL, JSA Full, JSA Lite and Safe Work Permit engine.
 
-Definitions are imported and published by a High Administrator with an approval
-reference. The recovered field inventory is not an approved form and cannot be
+Definitions are imported and published by a High Administrator. An external
+approval reference is optional. Incomplete recovered field inventories cannot be
 published. Instances pin the exact published definition, renderer and hash.
 """
 
@@ -529,9 +529,11 @@ def register(api, ctx):
 
     @api.post("/api/safety-forms/schemas/import-recovered")
     def import_recovered(req: Request, b: dict | None = None):
-        """Import recovered WOS draft definitions. They remain drafts until an approval reference is recorded."""
+        """Import recovered WOS definitions; activate missing forms on explicit admin request."""
         from app.safety_definitions import recovered_definitions
 
+        activate = (b or {}).get("activate", False)
+        need(type(activate) is bool, "Invalid activation request")
         with db.tx(True) as q:
             user = admin(q, req)
             held = claim(q, req, user["email"], "safety.recovered", b or {})
@@ -544,11 +546,24 @@ def register(api, ctx):
                 definition = _normalize(package["definition"])
                 key = definition["form_key"]
                 q.lock(f"form-schema:{key}")
+                # Never replace an already published custom version during bulk activation.
+                if activate:
+                    active = q.one("SELECT * FROM form_schemas WHERE form_key=? AND status='published'", (key,))
+                    if active:
+                        imported.append(_present_schema(active))
+                        continue
                 existing = q.one(
                     "SELECT * FROM form_schemas WHERE form_key=? AND source_hash=? AND status IN ('draft','published') ORDER BY version DESC LIMIT 1",
                     (key, digest(definition)),
                 )
                 if existing:
+                    if activate and existing["status"] == "draft":
+                        q.execute(
+                            "UPDATE form_schemas SET status='published', published_by=?, published_at=? WHERE id=?",
+                            (user["email"], now(), existing["id"]),
+                        )
+                        audit(q, user["email"], "safety_schema.publish", existing["id"], {"method": "administrator-activation", "version": existing["version"]})
+                        existing = q.one("SELECT * FROM form_schemas WHERE id=?", (existing["id"],))
                     imported.append(_present_schema(existing))
                     continue
                 version = q.one("SELECT COALESCE(MAX(version),0) AS v FROM form_schemas WHERE form_key=?", (key,))["v"] + 1
@@ -584,10 +599,14 @@ def register(api, ctx):
                         "filename": package["filename"],
                     },
                 )
+                if activate:
+                    q.execute(
+                        "UPDATE form_schemas SET status='published', published_by=?, published_at=? WHERE id=?",
+                        (user["email"], now(), sid),
+                    )
+                    audit(q, user["email"], "safety_schema.publish", sid, {"method": "administrator-activation", "version": version})
                 imported.append(_present_schema(q.one("SELECT * FROM form_schemas WHERE id=?", (sid,))))
-            return held.done(
-                {"items": imported, "note": "Draft only. Publication requires an HSE or transport approval reference."}
-            )
+            return held.done({"items": imported, "note": "Available forms activated." if activate else "Drafts imported for administrator review."})
 
     @api.post("/api/safety-forms/schemas")
     def import_schema(req: Request, b: dict):
@@ -644,8 +663,8 @@ def register(api, ctx):
 
     @api.post("/api/safety-forms/schemas/{sid}/publish")
     def publish_schema(req: Request, sid: str, b: dict):
-        reference = text(b.get("approval_reference"), "Approval reference", 120)
-        need(len(reference) >= 8, "Record the HSE or transport approval reference")
+        reference = text(b.get("approval_reference") or "", "Optional reference", 120, False) or None
+        need(reference is None or len(reference) >= 8, "Optional reference must contain at least 8 characters")
         with db.tx(True) as q:
             user = admin(q, req)
             row, _definition = _load_schema(q, sid)
@@ -654,7 +673,7 @@ def register(api, ctx):
                 row["source_label"] not in {"recovered-inventory"},
                 "Recovered field inventory cannot be published as an approved form",
             )
-            # recovered-wos-index drafts may publish only with an explicit HSE/transport approval reference.
+            need(not contract_gaps(_definition), "Form definition does not meet its required contract")
             q.lock(f"form-schema:{row['form_key']}")
             at = now()
             q.execute(

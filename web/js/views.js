@@ -8,6 +8,7 @@ import {
   name,
   locName,
   locations,
+  controlSites,
   fmt,
   has,
   ops,
@@ -156,9 +157,14 @@ function home() {
 }
 
 function myWork() {
-  const assigned = state.records.filter(
-    (r) => r.audience.includes(state.me.email) && r.state !== "closed" && r.owner !== state.me.email,
-  );
+  const assigned = state.records.filter((r) => {
+    if (r.kind === "safety_form") {
+      const p = r.payload;
+      return (r.state === "pending_signatures" && Object.entries(p.signers || {}).some(([role, email]) => email === state.me.email && !p.signed?.[role])) ||
+        (r.state === "pending_approval" && Object.entries(p.approvers || {}).some(([role, email]) => email === state.me.email && !p.decisions?.[role]));
+    }
+    return r.audience.includes(state.me.email) && !["closed", "cancelled", "archived", "completed"].includes(r.state) && r.owner !== state.me.email;
+  });
   const drafts = state.records.filter((r) => r.owner === state.me.email && r.state === "draft");
   return (
     head("My Work", "Assignments, drafts and notifications from shared workflows.") +
@@ -166,7 +172,7 @@ function myWork() {
     card(
       "Pending notices",
       state.notices.length
-        ? primary("Review mandatory notices", "notices")
+        ? state.notices.map((n) => `<div class="listrow"><div class="grow"><b>${esc(n.title)}</b><p class="p3-prose">${esc(n.payload.body)}</p></div>${primary("Read and acknowledge", "ack", n.id + "|" + n.revision)}</div>`).join("")
         : empty("No outstanding mandatory notices."),
     ) +
     `<div class="section">${card(
@@ -182,7 +188,7 @@ function myWork() {
 }
 
 function latestHandovers() {
-  const rs = by("handover").filter((r) => r.state === "submitted");
+  const rs = controlRows("handover").filter((r) => r.state === "submitted");
   return ["Day", "Night"]
     .map((t) => {
       const r = rs.find((x) => rec(x.payload.shift_id)?.payload.shift_type === t);
@@ -192,6 +198,21 @@ function latestHandovers() {
     .join("");
 }
 
+function controlRows(kind) {
+  const site = state.controlSite;
+  return by(kind).filter((r) => {
+    if (!site) return true;
+    if (r.kind === "handover") {
+      const shift = rec(r.payload.shift_id);
+      const crew = shift?.payload.assignments || [];
+      const owned = crew.filter((a) => a.email === r.owner);
+      return (owned.length ? owned : crew).some((a) => a.locations.includes(site));
+    }
+    if (r.kind === "shift") return r.payload.assignments.some((a) => a.locations.includes(site));
+    return r.payload.location ? r.payload.location === site : r.kind !== "shift_log";
+  });
+}
+
 function controlRoom() {
   if (state.notices.length)
     return (
@@ -199,7 +220,7 @@ function controlRoom() {
       card("Action required", primary("Review notices", "notices"))
     );
   let h =
-    head("Control Room", "Schedule-driven operations · Central time", button("Site & asset history", "site-history")) +
+    head("Control Room", "", button("Site & asset history", "site-history")) +
     tabs([
       "Overview",
       "Shift Log",
@@ -212,12 +233,15 @@ function controlRoom() {
       ...(manage() ? ["Supervisor"] : []),
       "Reports",
     ]);
+  const sites = controlSites();
+  if (state.controlSite && !sites.some((s) => s.value === state.controlSite)) state.controlSite = "";
+  h += `<div class="card"><form id="control-site-filter" class="fieldgrid">${select("Control Room station", "station", sites, state.controlSite || "", { optional: true, placeholder: "All authorized stations" })}<div><button>Apply station</button></div></form></div>`;
   const tab = state.tab;
   if (tab === "Overview" || tab === "Supervisor") {
     const t = new Date().toISOString();
-    const active = by("shift").filter((r) => r.state === "published" && r.payload.start <= t && t < r.payload.end);
+    const active = controlRows("shift").filter((r) => r.state === "published" && r.payload.start <= t && t < r.payload.end);
     const mine = active.flatMap((r) =>
-      r.payload.assignments.filter((a) => a.email === state.me.email).map((a) => ({ ...a, shift: r })),
+      r.payload.assignments.filter((a) => a.email === state.me.email && (!state.controlSite || a.locations.includes(state.controlSite))).map((a) => ({ ...a, shift: r })),
     );
     h += `<div class="grid two">${card(
       "Current assignment",
@@ -236,7 +260,7 @@ function controlRoom() {
         : "<p>Location assignments are derived from your published schedule.</p>",
     )}</div><div class="section">${card("Latest submitted handovers", latestHandovers())}</div>`;
     if (tab === "Supervisor") {
-      const openTasks = by("task").filter((r) => r.state === "submitted");
+      const openTasks = controlRows("task").filter((r) => r.state === "submitted");
       h += `<div class="section">${button("Supervisor operational report", "supervisor-report")}</div><div class="section grid two">${card("Operational notices", recordTable(by("note").filter((r) => r.payload.type === "Mandatory notice")) + button("Acknowledgement report", "notice-status"))}
         ${card(
           "Open tasks",
@@ -255,7 +279,7 @@ function controlRoom() {
     }
   } else if (tab === "Shift Log") {
     const f = state.filters;
-    const rs = by("shift_log")
+    const rs = controlRows("shift_log")
       .filter((r) => r.state !== "draft")
       .filter(
         (r) =>
@@ -265,7 +289,7 @@ function controlRoom() {
       );
     h +=
       `<details class="card"><summary>Filter continuous shift log</summary><form id="filter" class="fieldgrid">${select("Category", "category", state.cat.categories, f.category || "", { optional: true })}
-        ${select("Location", "location", locations(), f.location || "", { optional: true })}
+        ${select("Location", "location", controlSites().filter((l) => !state.controlSite || l.value === state.controlSite), state.controlSite || f.location || "", { optional: !state.controlSite })}
         ${field("Event date (Central)", "date", f.date || "", "date")}<button>Apply filters</button>
         </form></details>` +
       `<div class="section">${card(
@@ -301,7 +325,7 @@ function controlRoom() {
   } else if (tab === "Handovers") {
     h +=
       card("Create or continue handover", handoverLauncher()) +
-      `<div class="section">${card("Handover history", recordTable(by("handover")))}</div>`;
+      `<div class="section">${card("Handover history", recordTable(controlRows("handover")))}</div>`;
   } else if (tab === "Ops Calendar") {
     h +=
       `<div class="calendar-bar"><h2>Work calendar</h2><div class="row">${primary("Add event", "new-record", "calendar")}${button("Add task", "new-record", "task")}${manage() ? button("Create shift", "new-record", "shift") : ""}${button("Job Board", "go", "Job Board")}</div></div>` +
@@ -319,7 +343,24 @@ function controlRoom() {
       SOPs: "sop",
     }[tab];
     const canCreate = kind !== "sop" || manage();
-    h += card(tab, (canCreate ? primary("New record", "new-record", kind) : "") + recordTable(by(kind)));
+    const titles = { working: "New board item", note: "New note / MOC", task: "Assign operator task", sop: "New SOP" };
+    const rank = { Critical: 4, Urgent: 3, High: 2, Attention: 1, Normal: 0 };
+    const isAct = (r) => ["Short-term ACT", "Long-term ACT"].includes(r.payload.type);
+    const rows = controlRows(kind).sort((a, b) => Number(!!b.payload.pinned) - Number(!!a.payload.pinned) || (rank[b.payload.urgency || b.payload.priority] || 0) - (rank[a.payload.urgency || a.payload.priority] || 0));
+    const metadata = (r) => {
+      const p = r.payload;
+      return [p.location ? badge(locName(p.location)) : badge("Global"), p.pinned ? badge("Pinned") : "", p.urgency || p.priority ? badge(p.urgency || p.priority) : "", p.board_kind ? badge(p.board_kind.replaceAll("_", " ")) : "", r.kind === "task" ? badge(`${p.progress ?? 0}%`) : ""].join(" ");
+    };
+    const create = canCreate ? primary(titles[kind], "new-record", kind) : "";
+    const activeRows = rows.filter((r) => !["closed", "completed", "archived"].includes(r.state));
+    const historyRows = rows.filter((r) => !activeRows.includes(r));
+    if (kind === "note") {
+      h += card("Notes & MOC", `<div class="p3-actions">${create}${button("New short-term ACT", "new-act", "Short-term ACT")}${button("New long-term ACT", "new-act", "Long-term ACT")}</div>` + recordTable(activeRows.filter((r) => !isAct(r)), metadata, "No active notes or MOCs."));
+      for (const type of ["Short-term ACT", "Long-term ACT"]) {
+        h += `<div class="section">${card(type, recordTable(activeRows.filter((r) => r.payload.type === type), metadata, "No active actions."))}</div>`;
+      }
+    } else h += card(tab, create + recordTable(activeRows, metadata, "No active records."));
+    if (historyRows.length) h += `<div class="section">${card("Resolved / historical records", recordTable(historyRows, metadata))}</div>`;
   }
   return h;
 }
@@ -336,42 +377,51 @@ const schedule = () =>
       : "",
   ) + calendar();
 
+function coverageActions(r) {
+  if (r.state !== "published" || (has("operator") && state.notices.length)) return "";
+  const p = r.payload, own = r.owner === state.me.email;
+  const applied = p.applications.includes(state.me.email);
+  const shift = rec(p.shift_id);
+  const start = shift?.payload.start || p.shift_start;
+  const stale = (start && start <= new Date().toISOString()) || (shift && (shift.revision !== p.shift_revision || shift.state !== "published"));
+  const roles = state.cat.policy.coverage_applicant_roles || [];
+  const eligible = !roles.length || roles.some((role) => has(role));
+  return `<div class="p3-actions">${own ? button("Cancel request", "coverage-cancel", r.id) : applied ? button("Withdraw application", "coverage-withdraw", r.id) : !stale && eligible ? primary("Pick up shift", "coverage-pickup", r.id) : ""}${!stale && manage() && p.applications.length ? button("Award coverage", "award", r.id) : ""}</div>`;
+}
+function coverageSummary(r) {
+  const p = r.payload, shift = rec(p.shift_id);
+  const slot = shift?.payload.assignments.find((a) => a.email === r.owner);
+  const sites = p.locations || slot?.locations || [];
+  const start = p.shift_start || shift?.payload.start, end = p.shift_end || shift?.payload.end;
+  return `<div class="p3-record"><div class="p3-record-grid"><div><span>Requested by</span><strong>${esc(name(r.owner))}</strong></div><div><span>Shift</span><strong>${esc(p.shift_type || shift?.payload.shift_type || "See schedule")}</strong></div><div><span>Starts</span><strong>${esc(start ? fmt(start) : "Not available")}</strong></div><div><span>Ends</span><strong>${esc(end ? fmt(end) : "Not available")}</strong></div><div class="p3-wide"><span>Stations</span><strong>${esc(sites.map(locName).join(", ") || "Not available")}</strong></div></div><h3>Reason for coverage</h3><p class="p3-prose">${esc(p.reason)}</p><h3>Applications</h3><p>${p.applications.length} applicant(s)${p.awarded_to ? " · Awarded to " + esc(name(p.awarded_to)) : ""}</p>${p.cancel_reason ? `<p class="p3-prose">Cancellation: ${esc(p.cancel_reason)}</p>` : ""}<p class="hint">Applying does not transfer a shift. An authorized supervisor must award it.</p></div>`;
+}
 function jobBoard() {
-  const cov = by("coverage");
+  const all = by("coverage");
+  const cov = all.filter((r) => r.state === "published");
   const now = new Date().toISOString();
+  const ownShifts = by("shift").filter((r) => r.state === "published" && r.payload.start > now && r.payload.assignments.some((a) => a.email === state.me.email));
+  const eligible = ownShifts.filter((s) => !cov.some((r) => r.owner === state.me.email && r.payload.shift_id === s.id));
   return (
-    head("Job Board", "Request coverage, apply and award an eligible replacement.") +
+    head("Job Board", "Request coverage, apply and award an eligible replacement.", ops() && !state.notices.length ? primary("Request coverage", "coverage-start") : "") +
+    (ops() && !eligible.length ? `<div class="section">${card("Coverage availability", `<p>${ownShifts.length ? "All your upcoming shifts already have an open coverage request." : "You have no future published shift assigned to you. Coverage requires a published assignment."}</p>${button("View schedule", "go", "Schedule")}${manage() ? button("Create shift", "new-record", "shift") : ""}`)}</div>` : "") +
     card(
       "Open coverage requests",
       cov.length
         ? cov
             .map(
               (r) =>
-                `<div class="listrow"><div class="grow"><b>${esc(r.title)}</b><p>${esc(r.payload.reason)} · ${esc(name(r.owner))}</p>${stateBadge(r)} ${r.payload.applications.length} applicant(s)</div>${
-                  r.state === "published" &&
-                  r.owner !== state.me.email &&
-                  !r.payload.applications.includes(state.me.email)
-                    ? button("Apply", "apply", r.id)
-                    : ""
-                }${
-                  manage() && r.state === "published" && r.payload.applications.length
-                    ? button("Award", "award", r.id)
-                    : ""
-                }${button("Open", "open", r.id)}</div>`,
+                `<article class="p3-coverage"><div class="p3-coverage-heading"><strong>${esc(r.title)}</strong>${stateBadge(r)}</div>${coverageSummary(r)}${coverageActions(r)}${button("Open", "open", r.id)}</article>`,
             )
             .join("")
         : empty("No coverage requests."),
     ) +
+    `<div class="section">${card("My coverage requests", recordTable(all.filter((r) => r.owner === state.me.email), coverageActions, "You have not requested coverage."))}</div>` +
+    `<div class="section">${card("My applications", recordTable(all.filter((r) => r.payload.applications?.includes(state.me.email)), coverageActions, "You have not applied for coverage."))}</div>` +
     `<div class="section">${card(
       "Your upcoming shifts",
       recordTable(
-        by("shift").filter(
-          (r) =>
-            r.state === "published" &&
-            r.payload.start > now &&
-            r.payload.assignments.some((a) => a.email === state.me.email),
-        ),
-        (r) => button("Request coverage", "coverage", r.id),
+        ownShifts,
+        (r) => eligible.some((s) => s.id === r.id) && !state.notices.length ? button("Request coverage", "coverage", r.id) : "",
         "No upcoming published shifts.",
       ),
     )}</div>`
@@ -497,10 +547,21 @@ export function render() {
   $("#content").innerHTML = (PAGES[state.page] || startCenter)();
   attachForms();
   attachPageControls();
+  if (state.page === "Control Room" && state.notices.length && !$("#modal").open) notices();
 }
 
 function attachPageControls() {
   bindCatalog();
+  $("#control-site-filter")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const editor = $("#content form.entry");
+      if (editor?.autosaver) await editor.autosaver.flush();
+      state.controlSite = new FormData(e.target).get("station") || "";
+      state.filters = { ...state.filters, location: "" };
+      render();
+    } catch (err) { showError(err); }
+  });
   const filterArchive = () => {
     const text = ($("#archivefilter")?.value || "").toLowerCase(),
       kind = $("#archivekind")?.value;
@@ -561,10 +622,10 @@ function recordDetails(r) {
           !["prepared_by", "asset_id", "asset_snapshot_id", "asset_source", "prefill_sources", "form_type"].includes(k),
       )
       .map(([k, v]) => [
-        label(k),
+        ({ body: r.kind === "sop" ? "Procedure" : "Details", due: "Due", type: "Type", urgency: "Urgency", pinned: "Pinned to board", station_scoped: "Station-specific" })[k] || label(k),
         k === "location" && v
           ? locName(v)
-          : ["start", "end", "due"].includes(k) && v
+          : ["start", "end", "due", "eta", "event_end", "expected_resolution"].includes(k) && v
             ? fmt(v)
             : k === "assignees" && Array.isArray(v)
               ? v.map(name)
@@ -573,7 +634,7 @@ function recordDetails(r) {
   );
   return (
     (submitted_by ? `<p>Submitted by ${esc(submitted_by.name)} · ${esc(fmt(submitted_by.at))}</p>` : "") +
-    detail(r.kind === "form" ? p.fields : fields) +
+    `<div class="p3-record-grid">${Object.entries(r.kind === "form" ? (p.fields || {}) : fields).map(([key, value]) => `<div class="${typeof value === "string" && value.length > 80 || typeof value === "object" ? "p3-wide" : ""}"><span>${esc(key)}</span><div class="p3-prose">${typeof value === "boolean" ? (value ? "Yes" : "No") : detail(value)}</div></div>`).join("")}</div>` +
     (r.kind === "form" && p.lines?.length ? `<h3>Requested parts</h3>${detail(p.lines)}` : "") +
     (r.kind === "form" && p.photos?.length
       ? `<h3>Photographs</h3>${p.photos.map((photo) => `<p><a target="_blank" rel="noopener" href="/api/records/${encodeURIComponent(r.id)}/photos/${encodeURIComponent(photo.id)}?revision=${r.revision}">${esc(photo.filename)}</a></p>`).join("")}`
@@ -600,6 +661,10 @@ export async function openRecord(r) {
     return;
   }
   if (r.kind === "safety_form") return showSafetyRecord(r);
+  if (r.kind === "coverage") {
+    modal(r.title, `${stateBadge(r)}${coverageSummary(r)}${coverageActions(r)}<div class="btnrow">${button("History", "history", r.id)}</div>`);
+    return;
+  }
   post("/activity", { action: "record_open", target: r.id }).catch(() => {});
   const locked =
     ["closed", "completed", "cancelled"].includes(r.state) ||
@@ -828,14 +893,18 @@ export function notices() {
   modal(
     "Mandatory acknowledgements",
     state.notices.length
-      ? state.notices
+      ? `<section id="mandatory-gate"><p role="alert">Read and acknowledge every outstanding notice before accessing Control Room. ${state.notices.length} remaining.</p>${state.notices
           .map((n) =>
             card(
               n.title,
-              `<p>${esc(n.payload.body)}</p>${primary("I have read and acknowledge", "ack", n.id + "|" + n.revision)}`,
+              `<p class="sub">Revision ${esc(n.revision)} · ${esc(n.payload.urgency || "Normal")}</p><p>${esc(n.payload.body)}</p>${primary("I have read and acknowledge", "ack", n.id + "|" + n.revision)}`,
             ),
           )
-          .join("")
+          .join("")}</section>`
       : empty("No outstanding notices."),
   );
+  if (state.page === "Control Room" && state.notices.length) {
+    const closeButton = $("#modal [data-act=close]");
+    if (closeButton) closeButton.hidden = true;
+  }
 }

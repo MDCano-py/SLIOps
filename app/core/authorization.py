@@ -96,6 +96,16 @@ def can_read(user, record, q=None, lookback_hours: int = 0) -> bool:
         return q is not None and site_history_allowed(q, email, record, lookback_hours)
     if kind in TARGETABLE and record["audience"]:
         return False
+    if kind in TARGETABLE and record["payload"].get("station_scoped") is True and record["payload"].get("location"):
+        from app.core.db import now
+
+        # Named recipients/owners and managers are handled above. Shared station records
+        # are limited to operators assigned to the site now/future or when created.
+        return q is not None and bool(q.one(
+            "SELECT 1 AS ok FROM shift_assignments WHERE published=1 AND email=? AND location_id=? "
+            "AND (ends_at>? OR (starts_at<=? AND ends_at>?)) LIMIT 1",
+            (email, record["payload"]["location"], now(), record["created"], record["created"]),
+        ))
     return kind in OPS_SHARED
 
 

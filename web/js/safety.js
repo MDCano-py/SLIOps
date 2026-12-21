@@ -115,10 +115,13 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
       return `<section data-block="${esc(section.key)}">${card(section.title, `<div class="fieldgrid">${fields}</div>` + table)}</section>`;
     })
     .join("");
+  const owner = record?.owner || state.me.email;
+  const candidates = state.cat.safety_assignment_options?.[schema.id || record?.payload?.schema_id];
+  const forRole = (group, item) => people().filter((p) => !candidates?.[group]?.[item.role] || candidates[group][item.role].includes(p.value));
   const assignments =
     definition.signatures
       .map((item) =>
-        select(item.label, "signer-" + item.role, people(), values.signers?.[item.role] || "", {
+        select(item.label, "signer-" + item.role, forRole("signatures", item), values.signers?.[item.role] || "", {
           optional: !item.required,
         }).replace(
           `<select id="signer-${esc(item.role)}" name="signer-${esc(item.role)}"`,
@@ -128,7 +131,7 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
       .join("") +
     definition.approvals
       .map((item) =>
-        select(item.label, "approver-" + item.role, people(), values.approvers?.[item.role] || "", {
+        select(item.label, "approver-" + item.role, forRole("approvals", item).filter((p) => p.value !== owner), values.approvers?.[item.role] || "", {
           optional: !item.required,
         }).replace(
           `<select id="approver-${esc(item.role)}" name="approver-${esc(item.role)}"`,
@@ -137,22 +140,22 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
       )
       .join("");
   const formKey = definition.form_key;
-  const title = reference ? names[formKey][0] : definition.title;
+  const title = reference ? names[formKey][0] : definition.title.replace(/\s*\(recovered draft\)$/i, "");
   const exit = reference ? button("Close reference", "go", "Forms") : button("Back to Forms", "go", "Forms");
   state.page = "Forms";
   state.safetyWorkspace = formKey || schema.id;
   $("#content").innerHTML = `<div class="safety-workspace request-workspace stack">
     <div class="head"><div><p class="crumb">Forms / Safety and transport</p><h1>${esc(title)}</h1>
       <p class="byline">Prepared by <b>${esc(record?.payload?.prepared_by?.name || state.me.name)}</b></p>
-      ${reference ? '<p class="notice">Reference only. You can try these fields in this tab. This copy cannot authorize work or be submitted.</p>' : `<p class="sub">Revision ${esc(schema.version || record?.payload?.schema_version)} · ${esc(schema.approval_reference || record?.payload?.approval_reference)}</p>`}
+      ${reference ? '<p class="notice">Reference only. You can try these fields in this tab. This copy cannot authorize work or be submitted.</p>' : `<p class="sub">Template version ${esc(schema.version || record?.payload?.schema_version)}${schema.approval_reference || record?.payload?.approval_reference ? " · " + esc(schema.approval_reference || record?.payload?.approval_reference) : ""}</p>`}
     </div>${exit}</div>
     <form id="safety-editor" class="form entry" data-schema="${esc(schema.id || record?.payload?.schema_id)}" data-title="${esc(
-      record?.title || definition.title,
+      record?.title || title,
     )}" data-key="${esc(newKey())}" ${record ? `data-id="${esc(record.id)}" data-revision="${esc(record.revision)}"` : ""} data-amend="${
       amend ? "1" : ""
-    }">${sections}${reference ? card("Required roles", [...definition.signatures, ...definition.approvals].map((x) => esc(x.label)).join(" · ")) : card("Signatures and approvals", `<div class="fieldgrid">${assignments}</div>`)}
+    }">${sections}${reference ? card("Required roles", [...definition.signatures, ...definition.approvals].map((x) => esc(x.label)).join(" · ")) : card("Signatures and approvals", `<div class="p3-sign-guide"><strong>1. Assign · 2. Sign · 3. Approve · 4. Export</strong><p>Assign each required signer and an independent approver. Your own assigned signature can be recorded with explicit consent below. Other employees sign in My Work. Approvers cannot be the requester or a signer. The form is not complete until all required steps finish.</p><p id="p3-sign-error" role="status" class="hint"></p></div><div class="fieldgrid">${assignments}</div>`)}
     ${amend ? area("Amendment reason", "reason", "", true) : ""}
-    ${reference ? "" : '<label><input class="checkbox" type="checkbox" name="sign_now"> Sign my assigned roles with this submission</label>'}
+    ${reference ? "" : '<label><input class="checkbox" type="checkbox" name="sign_now"> I consent to electronically sign my own assigned signature roles on submission</label>'}
     <div class="btnrow sticky-save"><span class="autosave" aria-live="polite"></span>
     ${reference ? "" : `${amend ? "" : '<button type="button" id="safety-save">Save draft</button>'}<button class="primary" type="submit">${amend ? "Save amendment" : "Submit"}</button>`}</div></form>
   </div>`;
@@ -165,6 +168,23 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
   });
   const form = $("#safety-editor");
   const update = () => {
+    const signedBy = new Set([...form.querySelectorAll("[data-kind=signer]")].map((el) => el.value).filter(Boolean));
+    const invalid = [];
+    for (const select of form.querySelectorAll("[data-kind=approver]")) {
+      for (const option of select.options) {
+        option.disabled = !!option.value && (signedBy.has(option.value) || option.value === owner);
+      }
+      const conflict = !!select.value && (signedBy.has(select.value) || select.value === owner);
+      select.setCustomValidity(conflict ? "Choose an independent approver who is not a signer or requester." : "");
+      if (conflict) invalid.push(select);
+    }
+    const hint = form.querySelector("#p3-sign-error");
+    if (hint) hint.textContent = invalid.length ? "Choose a different approver before saving or submitting. A signer cannot approve the same form." : "Select an eligible, independent reviewer. Required roles must be filled before submission.";
+    const consent = form.querySelector("[name=sign_now]");
+    if (consent) {
+      consent.disabled = !signedBy.has(state.me.email);
+      if (consent.disabled) consent.checked = false;
+    }
     for (const section of definition.sections) {
       const block = form.querySelector(`[data-block="${CSS.escape(section.key)}"]`);
       const when = section.when;
@@ -227,6 +247,8 @@ export function openSafetyEditor(schema, record = null, { amend = false, referen
 
 async function persistSafety(form) {
   if (form.dataset.amend === "1") return;
+  if ([...form.querySelectorAll("[data-kind=approver]")].some((el) => el.validity.customError))
+    throw new Error("Choose an independent approver before saving.");
   const body = { title: form.dataset.title, values: collectSafety(form) };
   const record = form.dataset.id
     ? await put(`/safety-forms/${form.dataset.id}`, { ...body, revision: Number(form.dataset.revision) })
@@ -294,7 +316,7 @@ export function safetyPanel() {
     })
     .join("");
   return `<section class="form-group"><h2>Safety and transport</h2>
-    ${published.length < 4 ? '<p class="sub">Reference forms are available for review while approval is pending.</p>' : ""}
+    ${published.length < 4 ? `<div class="notice"><p>Some templates are not active yet. ${has("high_admin") ? "Activate them to enable submissions." : "Contact a SLIOps administrator to activate them."}</p>${has("high_admin") ? primary("Activate recovered forms", "safety-activate-recovered") : ""}</div>` : ""}
     <div class="tiles">${cards}</div></section>`;
 }
 export function safetyManagement() {
@@ -305,6 +327,7 @@ export function safetyManagement() {
 
 export function showSafetyRecord(record) {
   const payload = record.payload;
+  const roleLabel = (role) => [...(payload.definition?.signatures || []), ...(payload.definition?.approvals || [])].find((item) => item.role === role)?.label || role;
   const mine = record.owner === state.me.email;
   const unsigned = Object.entries(payload.signers || {}).filter(([role]) => !payload.signed?.[role]);
   const mySign = unsigned.find(([, email]) => email === state.me.email);
@@ -317,9 +340,9 @@ export function showSafetyRecord(record) {
         ? button("Continue", "safety-edit", record.id)
         : ""
       : "",
-    record.state === "pending_signatures" && mySign ? primary("Sign", "safety-sign", record.id + "|" + mySign[0]) : "",
+    record.state === "pending_signatures" && mySign ? primary("Sign as " + roleLabel(mySign[0]), "safety-sign", record.id + "|" + mySign[0]) : "",
     record.state === "pending_approval" && myApproval
-      ? primary("Decide", "safety-decide", record.id + "|" + myApproval[0])
+      ? primary("Review as " + roleLabel(myApproval[0]), "safety-decide", record.id + "|" + myApproval[0])
       : "",
     ["approved", "returned"].includes(record.state) && (mine || has("high_admin"))
       ? button("Amend", "safety-amend", record.id)
@@ -328,23 +351,23 @@ export function showSafetyRecord(record) {
       ? button("Record permit use", "safety-use", record.id)
       : "",
     record.state !== "archived" && (mine || has("high_admin")) ? button("Archive", "safety-archive", record.id) : "",
-    button("Save PDF", "export-pdf", record.id),
+    record.state === "approved" ? primary("Download completed PDF", "export-pdf", record.id) : button("Export current revision (not final)", "export-pdf", record.id),
     button("History", "history", record.id),
   ].join("");
   modal(
-    record.title,
+    record.title.replace(/\s*\(recovered draft\)$/i, ""),
     `<p>Prepared by ${esc(payload.prepared_by?.name || name(record.owner))}</p><p>${badge(record.state)} ${esc(payload.form_key)} · schema v${esc(payload.schema_version)} · approval ${esc(
       payload.approval_reference || "—",
     )}</p>${sectionsHtml(payload)}<h3>Signatures</h3>${Object.entries(payload.signers || {})
       .map(([role, email]) => {
         const signed = payload.signed?.[role];
-        return `<p>${esc(role)}: ${esc(name(email))}${signed ? ` · signed ${esc(fmt(signed.at))} · ${esc(signed.method)}` : " · pending"}</p>`;
+        return `<p>${esc(roleLabel(role))}: ${esc(name(email))}${signed ? ` · signed ${esc(fmt(signed.at))} · ${esc(signed.method)}` : " · pending"}</p>`;
       })
       .join("")}<h3>Approvals</h3>${
       Object.entries(payload.approvers || {})
         .map(([role, email]) => {
           const decision = payload.decisions?.[role];
-          return `<p>${esc(role)}: ${esc(name(email))}${decision ? ` · ${esc(decision.decision)} ${esc(fmt(decision.at))}` : " · pending"}</p>`;
+          return `<p>${esc(roleLabel(role))}: ${esc(name(email))}${decision ? ` · ${esc(decision.decision)} ${esc(fmt(decision.at))}` : " · pending"}</p>`;
         })
         .join("") || "<p>None required.</p>"
     }${payload.amendment ? `<p>Amendment: ${esc(payload.amendment.reason)}</p>` : ""}<div class="btnrow">${actions}</div>`,

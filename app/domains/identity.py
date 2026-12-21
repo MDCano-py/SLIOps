@@ -69,8 +69,8 @@ def register(api, ctx):
         return public_release_status(db_ok=db_ok)
 
     @api.get("/auth/login")
-    def login():
-        return ctx.identity.login()
+    def login(return_to: str = "/"):
+        return ctx.identity.login(return_to)
 
     @api.get("/auth/callback")
     def callback(req: Request, code: str, state: str):
@@ -81,9 +81,21 @@ def register(api, ctx):
         with db.tx(True) as q:
             u = ctx.actor(q, req)
             audit(q, u["email"], "auth.logout", u["email"])
-        res = JSONResponse({"redirect": config.get("logout") or "/"})
+        res = JSONResponse({"redirect": "/signed-out"})
         res.delete_cookie("__Host-sliops-session", path="/", secure=True, httponly=True, samesite="lax")
+        res.delete_cookie("__Host-sliops-state", path="/", secure=True, httponly=True, samesite="lax")
+        res.set_cookie("__Host-sliops-signed-out", "1", secure=True, httponly=True, samesite="lax", path="/")
+        res.headers["Cache-Control"] = "no-store"
         return res
+
+    @api.get("/auth/company-logout")
+    def company_logout():
+        from fastapi.responses import RedirectResponse
+
+        target = config.get("logout") or ""
+        if not target.startswith("https://"):
+            return RedirectResponse("/signed-out")
+        return RedirectResponse(target)
 
     @api.get("/api/me")
     def me(req: Request):
@@ -112,7 +124,20 @@ def register(api, ctx):
     def catalog(req: Request):
         with db.tx() as q:
             u = ctx.actor(q, req)
+            schemas = published_catalog(q)
+            employees = q.all("SELECT email,roles FROM users WHERE enabled=1")
+            safety_choices = {}
+            for schema in schemas:
+                definition = schema["definition"]
+                safety_choices[schema["id"]] = {
+                    group: {
+                        item["role"]: [row["email"] for row in employees
+                                       if not item["eligible_roles"] or set(json.loads(row["roles"])) & set(item["eligible_roles"])]
+                        for item in definition[group]
+                    } for group in ("signatures", "approvals")
+                }
             return {
+                "safety_assignment_options": safety_choices,
                 "categories": CATEGORIES,
                 "directory_link_required": config["mode"] == "oidc",
                 "notes": NOTES,
@@ -129,13 +154,14 @@ def register(api, ctx):
                 "vendor_fields": VENDOR_FIELDS,
                 "policy": {
                     "shift_operators": ctx.policy.shift_operators,
+                    "coverage_applicant_roles": sorted(ctx.policy.coverage_applicant_roles),
                     "vendor_distinct_contributors": ctx.policy.vendor_distinct_contributors,
                     "site_history_lookback_hours": ctx.policy.site_history_lookback_hours,
                     "reopen_roles": sorted(ctx.policy.reopen_roles),
                     "workflow_role_policy": ctx.policy.workflow_role_policy,
                     "external_signing": ctx.policy.external_signing,
                 },
-                "safety_schemas": published_catalog(q),
+                "safety_schemas": schemas,
                 "timezone": "America/Chicago",
                 "logistics_enabled": False,
             }
@@ -301,9 +327,14 @@ def register(api, ctx):
                 for x in q.all("SELECT external_ids FROM locations WHERE active=1")
             }
             status = sync_status(q)
+            import os
+
             return {
                 "snapshot": run,
                 "sync_status": status,
+                "api_process_credentials_present": bool(os.environ.get("MAINTAINX_API_KEY", "").strip()),
+                "live_work_order_write_implemented": False,
+                "mapped_site_count": len(mapped - {""}),
                 "work_order_count": len(work_orders),
                 "locations": [
                     {

@@ -30,6 +30,8 @@ class Identity:
             return None
 
     def get(self, request):
+        if request.cookies.get("__Host-sliops-signed-out") == "1":
+            fail(401, "Signed out. Sign in explicitly to continue.")
         if self.c["mode"] == "header":
             # Trusted gateway MUST strip client-supplied identity headers and inject its own.
             supplied = request.headers.get("x-authbridge-secret", "")
@@ -42,9 +44,21 @@ class Identity:
             fail(401, "Sign in required")
         return data
 
-    def login(self):
+    @staticmethod
+    def return_route(value):
+        # Never redirect to another origin or an arbitrary path. Hash routes are local only.
+        if not isinstance(value, str) or len(value) > 512 or not value.startswith("/#/"):
+            return "/"
+        if any(ord(c) < 33 or ord(c) > 126 or c == "\\" for c in value):
+            return "/"
+        return value
+
+    def login(self, return_to="/"):
+        return_to = self.return_route(return_to)
         if self.c["mode"] == "header":
-            return RedirectResponse("/")
+            out = RedirectResponse(return_to)
+            out.delete_cookie("__Host-sliops-signed-out", path="/", secure=True, httponly=True, samesite="lax")
+            return out
         state = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
         nonce = secrets.token_urlsafe(32)
@@ -67,7 +81,7 @@ class Identity:
         res = RedirectResponse(url)
         res.set_cookie(
             "__Host-sliops-state",
-            self.signed({"state": state, "nonce": nonce, "verifier": verifier}, 600),
+            self.signed({"state": state, "nonce": nonce, "verifier": verifier, "return_to": return_to}, 600),
             secure=True,
             httponly=True,
             samesite="lax",
@@ -112,8 +126,9 @@ class Identity:
                 raise ValueError("unverified email")
         except Exception:
             fail(401, "Identity verification failed")
-        out = RedirectResponse("/")
+        out = RedirectResponse(self.return_route(cookie.get("return_to")))
         out.delete_cookie("__Host-sliops-state", path="/", secure=True, httponly=True, samesite="lax")
+        out.delete_cookie("__Host-sliops-signed-out", path="/", secure=True, httponly=True, samesite="lax")
         out.set_cookie(
             "__Host-sliops-session",
             self.signed({"email": email, "sub": claims["sub"], "name": claims.get("name", email)}, 8 * 3600),

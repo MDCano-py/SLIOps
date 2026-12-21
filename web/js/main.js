@@ -3,6 +3,7 @@ import { $, esc, state, get, post, refresh } from "./core.js";
 import { card, modal, mutate, showError, notificationRows, alert, info, button } from "./components.js";
 import { render, nav, notices, inlineNotices } from "./views.js";
 import { handle } from "./actions.js";
+import { readRoute, writeRoute } from "./routes.js";
 
 import { clearBuffers } from "./recovery.js";
 import { flushLog } from "./forms.js";
@@ -69,8 +70,12 @@ $("#logout").onclick = () =>
       throw new Error("Upload selected photographs or clear them before signing out.");
     const result = await post("/logout", {});
     clearBuffers(true);
-    location.href = result.redirect;
+    location.replace(result.redirect);
   });
+
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
 
 window.addEventListener("beforeunload", (e) => {
   if (
@@ -116,14 +121,32 @@ async function sync() {
       render();
     }
     const newNotices = state.notices.map((n) => n.id + "|" + n.revision).join(",");
-    if (state.notices.length && newNotices !== noticeKey) {
-      if (!$("#modal").open) notices();
+    if (state.page === "Control Room" && state.notices.length && newNotices !== noticeKey) {
+      if (!$("#modal").open || $("#mandatory-gate")) notices();
       else inlineNotices();
     }
   } catch (e) {
     alert(
       e.status === 401 ? "Your session ended. Reload to sign in again." : "Connection to SLIOps interrupted. Retrying…",
     );
+  }
+}
+
+async function restoreHistoryRoute() {
+  if (!state.me || state.routeRestoring) return;
+  const target = readRoute(location.hash, state.me.roles);
+  if (target.page === state.page && target.tab === state.tab) return;
+  state.routeRestoring = true;
+  try {
+    await flushLog();
+    // Reuse existing navigation checks: modal autosave, request editors and photos.
+    await handle("go", target.page);
+    if (state.page === target.page && (!$("#modal").open || (target.page === "Control Room" && $("#mandatory-gate"))) && !state.requestWorkspace && !state.safetyWorkspace) await handle("tab", target.tab);
+  } catch (err) {
+    showError(err);
+  } finally {
+    state.routeRestoring = false;
+    writeRoute(state, true);
   }
 }
 
@@ -134,14 +157,18 @@ async function boot() {
     $("#theme").value = state.me.theme;
     document.documentElement.dataset.theme = state.me.theme;
     await refresh();
+    Object.assign(state, readRoute(location.hash, state.me.roles));
+    writeRoute(state, true);
+    window.addEventListener("popstate", restoreHistoryRoute);
+    window.addEventListener("hashchange", restoreHistoryRoute);
     render();
-    if (state.notices.length) notices();
     setInterval(sync, SYNC_MS);
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && sync());
   } catch (e) {
+    const login = "/auth/login?" + new URLSearchParams({ return_to: "/" + location.hash });
     $("#content").innerHTML = card(
       "Access SLIOps",
-      `<p>${esc(e.message)}</p>${e.status === 401 ? '<a class="paperlink" href="/auth/login">Sign in with AuthBridge</a>' : ""}`,
+      `<p>${esc(e.message)}</p>${e.status === 401 ? `<a class="paperlink" href="${esc(login)}">Sign in with AuthBridge</a>` : ""}`,
     );
     for (const id of ["#theme", "#bell", "#logout"]) $(id).disabled = true;
   }

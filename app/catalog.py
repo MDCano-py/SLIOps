@@ -26,7 +26,7 @@ CATEGORIES = [
     "Shift Change",
     "HQ-Preventable",
 ]
-NOTES = ["Operational note", "Mandatory notice", "MOC", "Short-term ACT", "Long-term ACT", "Lessons learned", "Known issue"]
+NOTES = ["Operational note", "Mandatory notice", "MOC", "Short-term ACT", "Long-term ACT", "Lessons learned", "Known issue", "Pressing point"]
 HANDOVER = [
     "General notes",
     "Departing / incoming operators",

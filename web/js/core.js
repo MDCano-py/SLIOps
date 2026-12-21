@@ -205,5 +205,12 @@ export const people = (role) =>
     });
 export const locations = () =>
   state.cat.locations.map((x) => ({ value: x.id, label: x.name, search: `${x.name} ${x.id}`.toLowerCase() }));
+export function controlSites() {
+  if (manage()) return locations();
+  const now = new Date().toISOString();
+  const assigned = new Set(by("shift").filter((s) => s.state === "published" && s.payload.end > now)
+    .flatMap((s) => s.payload.assignments.filter((a) => a.email === state.me.email).flatMap((a) => a.locations)));
+  return locations().filter((l) => assigned.has(l.value));
+}
 export const canReopen = () => state.cat?.policy.reopen_roles.some((r) => state.me.roles.includes(r));
 export const unread = () => state.notifications.filter((n) => !n.read_at).length;

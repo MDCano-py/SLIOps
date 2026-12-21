@@ -230,6 +230,10 @@ def register(api, ctx):
                 "shift_id": shift["id"],
                 "shift_revision": shift["revision"],
                 "requester": u["email"],
+                "shift_start": shift["payload"]["start"],
+                "shift_end": shift["payload"]["end"],
+                "shift_type": shift["payload"]["shift_type"],
+                "locations": next(a["locations"] for a in shift["payload"]["assignments"] if a["email"] == u["email"]),
                 "reason": text(b.get("reason"), "Reason", 1000),
                 "applications": [],
             }
@@ -259,6 +263,40 @@ def register(api, ctx):
             p["applications"].append(u["email"])
             out = save(q, u["email"], "coverage", r["title"], p, p["applications"], "published", r)
             notify(q, r["owner"], rid, "Coverage application received", kind="coverage")
+            return out
+
+    @api.post("/api/coverage/{rid}/cancel")
+    def cancel_coverage(req: Request, rid: str, b: dict):
+        rev = revision_of(b)
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            ctx.opgate(q, u)
+            r = ctx.get(q, rid, u, rev, lock=True)
+            need(r["kind"] == "coverage" and r["state"] == "published", "Coverage is not open")
+            need(r["owner"] == u["email"], "Only the requester can cancel their coverage request")
+            p = {**r["payload"], "cancelled_by": u["email"], "cancelled_at": now(),
+                 "cancel_reason": text(b.get("reason", ""), "Cancellation reason", 1000, False)}
+            out = save(q, u["email"], "coverage", r["title"], p, r["audience"], "cancelled", r)
+            audit(q, u["email"], "coverage.cancel", rid, {"revision": out["revision"]})
+            for email in p["applications"]:
+                notify(q, email, rid, "Coverage request cancelled", kind="coverage")
+            return out
+
+    @api.post("/api/coverage/{rid}/withdraw")
+    def withdraw_coverage(req: Request, rid: str, b: dict):
+        rev = revision_of(b)
+        with db.tx(True) as q:
+            u = ctx.actor(q, req)
+            if roles(u) & OPS:
+                ctx.opgate(q, u)
+            r = ctx.get(q, rid, u, rev, lock=True)
+            need(r["kind"] == "coverage" and r["state"] == "published", "Coverage is not open")
+            p = dict(r["payload"])
+            need(u["email"] in p["applications"], "You have no application to withdraw")
+            p["applications"] = [email for email in p["applications"] if email != u["email"]]
+            out = save(q, u["email"], "coverage", r["title"], p, p["applications"], "published", r)
+            audit(q, u["email"], "coverage.withdraw", rid, {"revision": out["revision"]})
+            notify(q, r["owner"], rid, "Coverage application withdrawn", kind="coverage")
             return out
 
     @api.post("/api/coverage/{rid}/award")

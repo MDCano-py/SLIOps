@@ -324,7 +324,7 @@ class SafetyForms(Base):
         pdf = self.req("POST", f"/records/{created['id']}/export", {"format": "pdf", "revision": 1}, user="op")
         text = PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
         self.assertIn("BILL OF LADING", text)
-        self.assertIn("bol-v1", text)
+        self.assertIn("bol-v2", text)
         self.assertIn("HSE-TEST-1001", text)
         self.assertIn(schema["source_hash"][:12], text)
         self.req(
@@ -388,11 +388,11 @@ class SafetyForms(Base):
             .extract_text()
         )
         self.assertIn("JOB SAFETY ANALYSIS — FULL", full_pdf)
-        self.assertIn("jsa-full-v1", full_pdf)
-        self.assertNotIn("jsa-lite-v1", full_pdf)
+        self.assertIn("jsa-full-v2", full_pdf)
+        self.assertNotIn("jsa-lite-v2", full_pdf)
         self.assertIn("JOB SAFETY ANALYSIS — LITE", lite_pdf)
-        self.assertIn("jsa-lite-v1", lite_pdf)
-        self.assertNotIn("jsa-full-v1", lite_pdf)
+        self.assertIn("jsa-lite-v2", lite_pdf)
+        self.assertNotIn("jsa-full-v2", lite_pdf)
 
     def test_permit_conditions_and_expiry(self):
         past = datetime.now(timezone.utc) - timedelta(hours=2)
